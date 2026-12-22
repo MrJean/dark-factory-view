@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { summarize, groupByLane } from "./board";
+import { createDemoSource, demoTickets, moveOneTicket, parseDemoMode } from "./demo";
+import { LANES } from "./lanes";
+
+const NOW = Date.parse("2026-12-22T12:00:00Z");
+
+describe("parseDemoMode", () => {
+  it("accepts known modes only", () => {
+    expect(parseDemoMode("busy")).toBe("busy");
+    expect(parseDemoMode("nope")).toBeNull();
+    expect(parseDemoMode(null)).toBeNull();
+  });
+});
+
+describe("demo fixtures", () => {
+  it("busy: 3 projects, every lane filled, 2 in progress, not idle", () => {
+    const tickets = demoTickets("busy", NOW);
+    expect(new Set(tickets.map((t) => t.project)).size).toBe(3);
+    for (const group of groupByLane(tickets)) expect(group.tickets.length).toBeGreaterThan(0);
+    expect(tickets.filter((t) => t.lane === "in-progress")).toHaveLength(2);
+    expect(summarize(tickets).idle).toBe(false);
+  });
+
+  it("idle: nothing active, some tickets waiting", () => {
+    const summary = summarize(demoTickets("idle", NOW));
+    expect(summary.idle).toBe(true);
+    expect(summary.waiting).toBeGreaterThan(0);
+  });
+
+  it("stuck: 2 tickets need a human", () => {
+    expect(summarize(demoTickets("stuck", NOW)).needsHuman).toBe(2);
+  });
+});
+
+describe("demo sources", () => {
+  it("error: loads once, then reports GitHub as unreachable", async () => {
+    const source = createDemoSource("error", () => NOW);
+    await expect(source.load()).resolves.not.toHaveLength(0);
+    await expect(source.load()).rejects.toThrow("GitHub is unreachable");
+  });
+
+  it("moving: moves exactly one ticket to the next lane per load, every 5 seconds", async () => {
+    const source = createDemoSource("moving", () => NOW);
+    expect(source.intervalMs).toBe(5_000);
+    const first = await source.load();
+    const second = await source.load();
+    const changed = second.filter((t, i) => t.lane !== first[i].lane);
+    expect(changed).toHaveLength(1);
+    const before = first.find((t) => t.id === changed[0].id)!;
+    const order = LANES.map((l) => l.id);
+    expect(order.indexOf(changed[0].lane)).toBe(order.indexOf(before.lane) + 1);
+  });
+
+  it("moveOneTicket leaves Done tickets alone", () => {
+    const tickets = demoTickets("idle", NOW).filter((t) => t.lane === "done");
+    expect(moveOneTicket(tickets, 0, NOW)).toEqual(tickets);
+  });
+});
