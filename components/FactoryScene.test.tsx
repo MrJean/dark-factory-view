@@ -1,6 +1,8 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { demoTickets } from "@/lib/factory/demo";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { demoTickets, moveOneTicket } from "@/lib/factory/demo";
+import type { Ticket } from "@/lib/factory/types";
+import { MAX_WALK_MS } from "@/lib/factory/walk";
 import { FactoryScene } from "./FactoryScene";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
@@ -181,5 +183,136 @@ describe("FactoryScene", () => {
     expect(container.querySelectorAll("[data-lift]")).toHaveLength(1);
     expect(container.querySelectorAll("[data-lane]")).toHaveLength(8);
     expect(screen.queryByRole("list", { name: "Helmet colours" })).toBeNull();
+  });
+});
+
+function withLane(tickets: readonly Ticket[], id: string, lane: Ticket["lane"]): Ticket[] {
+  return tickets.map((t) => (t.id === id ? { ...t, lane } : t));
+}
+
+function makeTicket(number: number, lane: Ticket["lane"]): Ticket {
+  return {
+    id: `p#${number}`,
+    project: "p",
+    number,
+    title: `Ticket ${number}`,
+    url: `https://example.com/${number}`,
+    lane,
+    priority: "p2",
+    state: "open",
+    createdAt: new Date(NOW - number * 1000).toISOString(),
+    updatedAt: new Date(NOW).toISOString(),
+  };
+}
+
+describe("FactoryScene: workers walking between rooms", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function moved(): { before: Ticket[]; after: Ticket[]; id: string } {
+    const before = demoTickets("moving", NOW);
+    const after = moveOneTicket(before, 0, NOW);
+    const id = after.find((t, i) => t.lane !== before[i].lane)!.id;
+    return { before, after, id };
+  }
+
+  function walker(id: string): Element | null {
+    return document.querySelector(`[data-walker="${id}"]`);
+  }
+
+  function inRoom(lane: string, id: string): Element | null {
+    return room(lane).querySelector(`[data-worker="${id}"]`);
+  }
+
+  function count(lane: string): string | null | undefined {
+    return room(lane).querySelector("[data-room-count]")?.textContent;
+  }
+
+  function advance(ms: number) {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  }
+
+  it("on first load every worker is directly in its room, with nobody walking", () => {
+    render(<FactoryScene tickets={demoTickets("moving", NOW)} />);
+    expect(document.querySelectorAll("[data-walker]")).toHaveLength(0);
+    expect(room("inbox").querySelectorAll("[data-worker]")).toHaveLength(1);
+  });
+
+  it("walks a moved worker to its new room, with room counts already correct, then starts the room's animation", () => {
+    const { before, after, id } = moved();
+    const { rerender } = render(<FactoryScene tickets={before} />);
+    rerender(<FactoryScene tickets={after} />);
+
+    // On its way: not drawn in either room yet, but the counts follow the data.
+    expect(walker(id)).not.toBeNull();
+    expect(walker(id)!.getAttribute("data-walk-to")).toBe("ready");
+    expect(inRoom("inbox", id)).toBeNull();
+    expect(inRoom("ready", id)).toBeNull();
+    expect(count("inbox")).toBe("0");
+    expect(count("ready")).toBe("2");
+    expect(walker(id)!.querySelector(".anim-walk")).not.toBeNull();
+
+    advance(1000);
+    expect(walker(id)).not.toBeNull();
+    expect(count("ready")).toBe("2");
+
+    advance(MAX_WALK_MS);
+    expect(walker(id)).toBeNull();
+    expect(inRoom("ready", id)).not.toBeNull();
+    expect(inRoom("ready", id)!.querySelector(".anim-queue")).not.toBeNull();
+  });
+
+  it("uses the doors, walkways and lift when the new room is on the other floor, arriving within 4 seconds", () => {
+    const before = demoTickets("moving", NOW);
+    const id = before.find((t) => t.lane === "in-review")!.id;
+    const { rerender } = render(<FactoryScene tickets={before} />);
+    rerender(<FactoryScene tickets={withLane(before, id, "testing")} />);
+    const places: string[] = [];
+    for (let t = 0; t < MAX_WALK_MS; t += 20) {
+      advance(20);
+      const place = walker(id)?.getAttribute("data-place");
+      if (place && places[places.length - 1] !== place) places.push(place);
+    }
+    expect(places).toEqual(["room", "door", "walkway", "lift", "walkway", "door", "room"]);
+    expect(walker(id)).toBeNull();
+    expect(inRoom("testing", id)).not.toBeNull();
+  });
+
+  it("drops a new Inbox ticket through the hatch, shows other new tickets directly, and fades out removed ones", () => {
+    const { rerender } = render(<FactoryScene tickets={[makeTicket(1, "done")]} />);
+    rerender(<FactoryScene tickets={[makeTicket(2, "inbox"), makeTicket(3, "testing")]} />);
+    expect(walker("p#2")).not.toBeNull();
+    expect(walker("p#3")).toBeNull();
+    expect(inRoom("testing", "p#3")).not.toBeNull();
+    expect(document.querySelector('[data-leaving="p#1"]')?.classList.contains("scene-fade")).toBe(true);
+    expect(count("done")).toBe("0");
+
+    advance(1000);
+    expect(walker("p#2")).toBeNull();
+    expect(inRoom("inbox", "p#2")).not.toBeNull();
+    expect(document.querySelector('[data-leaving="p#1"]')).toBeNull();
+  });
+
+  it("after the tab was hidden, workers appear directly in their current rooms", () => {
+    const { before, after, id } = moved();
+    const { rerender } = render(<FactoryScene tickets={before} />);
+    rerender(<FactoryScene tickets={after} />);
+    expect(walker(id)).not.toBeNull();
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(walker(id)).toBeNull();
+    expect(inRoom("ready", id)).not.toBeNull();
+
+    // The first data after coming back is shown without walking too.
+    rerender(<FactoryScene tickets={moveOneTicket(after, 1, NOW)} />);
+    expect(document.querySelectorAll("[data-walker]")).toHaveLength(0);
   });
 });

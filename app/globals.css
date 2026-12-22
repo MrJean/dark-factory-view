@@ -162,6 +162,28 @@ body {
   50% { transform: rotate(14deg); }
 }
 
+/* Walking between rooms: a small bob in step. The route itself is animated in code. */
+.anim-walk {
+  animation-name: scene-walk;
+  animation-duration: 0.4s;
+  animation-timing-function: steps(1, end);
+}
+@keyframes scene-walk {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+/* A ticket that left the data fades out where its worker stood. Plays once. */
+.scene-fade {
+  animation-name: scene-fade;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes scene-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scene-anim {
     animation: none;
