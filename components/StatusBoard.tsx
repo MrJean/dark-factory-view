@@ -3,9 +3,11 @@
 import { useState, type ReactNode } from "react";
 import { groupByLane, summarize, type BoardSummary } from "@/lib/factory/board";
 import { helmetColours } from "@/lib/factory/helmets";
+import { demoModeName, type DemoMode } from "@/lib/factory/demo";
 import type { StatusState } from "@/lib/factory/status";
 import { clockTime, timeAgo } from "@/lib/factory/time";
 import type { Priority, Ticket } from "@/lib/factory/types";
+import { DemoLink, DemoMenu } from "./DemoMenu";
 import { FactoryScene } from "./FactoryScene";
 import { PageHeader } from "./PageHeader";
 
@@ -14,7 +16,7 @@ export type BoardView = "scene" | "list";
 interface StatusBoardProps {
   state: StatusState;
   now: number;
-  demoMode: string | null;
+  demoMode: DemoMode | null;
 }
 
 const PRIORITY_BADGE: Record<Priority, string> = {
@@ -94,22 +96,31 @@ export function StatusBoard({ state, now, demoMode }: StatusBoardProps) {
             : `Last updated ${clockTime(lastUpdated)} (${timeAgo(lastUpdated, now)})`
         }
         action={
-          tickets !== null && (
-            <button
-              type="button"
-              onClick={() => setView(view === "scene" ? "list" : "scene")}
-              className="cursor-pointer rounded-md border border-accent bg-panel px-3 py-1.5 text-sm font-semibold text-accent transition-colors hover:bg-accent hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            >
-              {view === "scene" ? "Show list view" : "Show factory scene"}
-            </button>
-          )
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {tickets !== null && (
+              <button
+                type="button"
+                onClick={() => setView(view === "scene" ? "list" : "scene")}
+                className="cursor-pointer rounded-md border border-accent bg-panel px-3 py-1.5 text-sm font-semibold text-accent transition-colors hover:bg-accent hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                {view === "scene" ? "Show list view" : "Show factory scene"}
+              </button>
+            )}
+            <DemoMenu active={demoMode} />
+          </div>
         }
       />
 
       {demoMode && (
-        <p className="text-xs text-muted">
-          <span className="rounded border border-edge px-1.5 py-px font-mono text-ink">demo</span> Demo mode “
-          {demoMode}”: sample data, no GitHub calls.
+        <p className="text-sm text-ink" data-demo-notice>
+          <span className="mr-2 rounded border border-edge px-1.5 py-px font-mono text-xs text-muted">demo</span>
+          Demo: {demoModeName(demoMode)}. This is sample data.{" "}
+          <DemoLink
+            mode={null}
+            className="font-semibold text-accent underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          >
+            Back to live
+          </DemoLink>
         </p>
       )}
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { summarize, groupByLane } from "./board";
-import { createDemoSource, demoTickets, moveOneTicket, parseDemoMode } from "./demo";
+import { createDemoSource, DEMO_MODES, demoModeName, demoTickets, moveOneTicket, parseDemoMode } from "./demo";
 import { LANES } from "./lanes";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
@@ -10,6 +10,14 @@ describe("parseDemoMode", () => {
     expect(parseDemoMode("busy")).toBe("busy");
     expect(parseDemoMode("nope")).toBeNull();
     expect(parseDemoMode(null)).toBeNull();
+  });
+
+  it("accepts every mode in DEMO_MODES, each with a name and description", () => {
+    for (const mode of DEMO_MODES) {
+      expect(parseDemoMode(mode.id)).toBe(mode.id);
+      expect(demoModeName(mode.id)).toBe(mode.name);
+      expect(mode.description.length).toBeGreaterThan(0);
+    }
   });
 });
 
