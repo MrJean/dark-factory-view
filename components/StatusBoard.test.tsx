@@ -17,15 +17,15 @@ afterEach(cleanup);
 describe("StatusBoard", () => {
   it("shows the factory scene by default and switches to the list view and back", () => {
     render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
-    expect(screen.getByRole("img", { name: SCENE })).toBeTruthy();
+    expect(screen.getByRole("group", { name: SCENE })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Ready (3)" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
-    expect(screen.queryByRole("img", { name: SCENE })).toBeNull();
+    expect(screen.queryByRole("group", { name: SCENE })).toBeNull();
     expect(screen.getByRole("heading", { name: "Ready (3)" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Show factory scene" }));
-    expect(screen.getByRole("img", { name: SCENE })).toBeTruthy();
+    expect(screen.getByRole("group", { name: SCENE })).toBeTruthy();
   });
 
   it.each([

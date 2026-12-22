@@ -1,5 +1,5 @@
 import { groupByLane, summarize } from "./board";
-import type { Lane } from "./lanes";
+import { ACTIVE_LANES, type Lane } from "./lanes";
 import { MAX_WORKERS_PER_ROOM, ROOM_BY_LANE, SIGN_COLUMNS, SIGN_ROWS, type RoomLayout } from "./scene-layout";
 import type { LaneId, Ticket } from "./types";
 
@@ -82,5 +82,36 @@ export function signContents(tickets: readonly Ticket[], capacity: number = SIGN
     tickets: shown,
     overflow: summary.active.length - shown.length,
     waiting: summary.waiting,
+  };
+}
+
+/** A worker in an active lane with no update for this long looks asleep. */
+export const STALE_AFTER_MS = 60 * 60_000;
+
+/**
+ * True when the ticket is In progress, In review, Testing or Deploying and has had no update
+ * for 60 minutes or more.
+ */
+export function isStale(ticket: Ticket, now: number, after: number = STALE_AFTER_MS): boolean {
+  if (!ACTIVE_LANES.includes(ticket.lane)) return false;
+  const updated = Date.parse(ticket.updatedAt);
+  return Number.isFinite(updated) && now - updated >= after;
+}
+
+export interface SceneMood {
+  /** Nothing in the working lanes: the lights dim and the machines sleep. */
+  idle: boolean;
+  /** At least one ticket needs a human: the warning light is on. */
+  warning: boolean;
+  /** Ids of the tickets whose workers look asleep. */
+  stale: ReadonlySet<string>;
+}
+
+/** The mood of the whole scene, from the tickets and the current time. */
+export function sceneMood(tickets: readonly Ticket[], now: number): SceneMood {
+  return {
+    idle: !tickets.some((ticket) => ACTIVE_LANES.includes(ticket.lane)),
+    warning: tickets.some((ticket) => ticket.lane === "needs-human"),
+    stale: new Set(tickets.filter((ticket) => isStale(ticket, now)).map((ticket) => ticket.id)),
   };
 }

@@ -1,9 +1,71 @@
 import { describe, expect, it } from "vitest";
 import { demoTickets } from "./demo";
-import { ROOM_ANIMATION, roomContents, signContents } from "./scene";
-import type { Ticket } from "./types";
+import { ROOM_ANIMATION, STALE_AFTER_MS, isStale, roomContents, sceneMood, signContents } from "./scene";
+import type { LaneId, Ticket } from "./types";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
+
+function ticket(lane: LaneId, updatedAgo: number): Ticket {
+  return {
+    id: `p#${lane}-${updatedAgo}`,
+    project: "p",
+    number: 1,
+    title: "T",
+    url: "https://example.com/1",
+    lane,
+    priority: "p2",
+    state: "open",
+    createdAt: new Date(NOW - 10 * STALE_AFTER_MS).toISOString(),
+    updatedAt: new Date(NOW - updatedAgo).toISOString(),
+  };
+}
+
+describe("isStale", () => {
+  const MINUTE = 60_000;
+
+  it("is true for a working-lane ticket with no update for 60 minutes or more", () => {
+    for (const lane of ["in-progress", "in-review", "testing", "deploying"] as const) {
+      expect(isStale(ticket(lane, 60 * MINUTE), NOW), lane).toBe(true);
+      expect(isStale(ticket(lane, 2 * 60 * MINUTE), NOW), lane).toBe(true);
+      expect(isStale(ticket(lane, 59 * MINUTE + 59_000), NOW), lane).toBe(false);
+      expect(isStale(ticket(lane, 0), NOW), lane).toBe(false);
+    }
+  });
+
+  it("is never true outside the working lanes", () => {
+    for (const lane of ["inbox", "ready", "done", "needs-human"] as const) {
+      expect(isStale(ticket(lane, 10 * 60 * MINUTE), NOW), lane).toBe(false);
+    }
+  });
+});
+
+describe("sceneMood", () => {
+  it("idle: dimmed, no warning light, nobody asleep", () => {
+    const mood = sceneMood(demoTickets("idle", NOW), NOW);
+    expect(mood.idle).toBe(true);
+    expect(mood.warning).toBe(false);
+    expect(mood.stale.size).toBe(0);
+  });
+
+  it("busy: not dimmed, warning light on for its needs-human ticket, nobody asleep", () => {
+    const mood = sceneMood(demoTickets("busy", NOW), NOW);
+    expect(mood.idle).toBe(false);
+    expect(mood.warning).toBe(true);
+    expect(mood.stale.size).toBe(0);
+  });
+
+  it("stuck: warning light on", () => {
+    expect(sceneMood(demoTickets("stuck", NOW), NOW).warning).toBe(true);
+  });
+
+  it("stale: exactly the In progress ticket is asleep", () => {
+    const tickets = demoTickets("stale", NOW);
+    const mood = sceneMood(tickets, NOW);
+    const inProgress = tickets.filter((t) => t.lane === "in-progress");
+    expect([...mood.stale]).toEqual(inProgress.map((t) => t.id));
+    expect(mood.idle).toBe(false);
+  });
+});
 
 describe("roomContents", () => {
   it("caps a room at 12 workers and counts the rest as overflow", () => {
