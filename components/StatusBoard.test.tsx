@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { demoTickets } from "@/lib/factory/demo";
+import { DEMO_MODES, demoTickets } from "@/lib/factory/demo";
 import { initialStatus, type StatusState } from "@/lib/factory/status";
 import { StatusBoard } from "./StatusBoard";
 
@@ -150,6 +150,55 @@ describe("StatusBoard", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/GitHub is unreachable/);
     expect(screen.getByText(/Last updated .* \(1m ago\)/)).toBeTruthy();
     expect(document.querySelector('[data-lane="in-progress"]')?.getAttribute("data-count")).toBe("2");
+  });
+
+  it.each(DEMO_MODES.map((mode) => [mode.id, mode.name] as const))(
+    "%s: both views show the demo notice with a Back to live link",
+    (mode, name) => {
+      render(<StatusBoard state={state({ tickets: demoTickets(mode, NOW) })} now={NOW} demoMode={mode} />);
+      for (const viewButton of ["Show list view", "Show factory scene"]) {
+        const notice = document.querySelector("[data-demo-notice]") as HTMLElement;
+        expect(notice.textContent).toContain(`Demo: ${name}. This is sample data.`);
+        expect(within(notice).getByRole("link", { name: "Back to live" }).getAttribute("href")).toBe("/");
+        fireEvent.click(screen.getByRole("button", { name: viewButton }));
+      }
+    },
+  );
+
+  it("the live page shows no demo notice", () => {
+    render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode={null} />);
+    expect(document.querySelector("[data-demo-notice]")).toBeNull();
+    expect(screen.queryByText(/This is sample data/)).toBeNull();
+  });
+
+  it("has the Demo states button next to the view button in both views, also while loading", () => {
+    const { rerender } = render(<StatusBoard state={state({ tickets: null })} now={NOW} demoMode={null} />);
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Demo states" })).toBeTruthy();
+    rerender(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode={null} />);
+    for (const viewButton of ["Show list view", "Show factory scene"]) {
+      const header = screen.getByRole("banner");
+      expect(within(header).getByRole("button", { name: "Demo states" })).toBeTruthy();
+      fireEvent.click(within(header).getByRole("button", { name: viewButton }));
+    }
+  });
+
+  it("choosing a demo mode keeps the current view and closes the panel", () => {
+    window.history.replaceState(null, "", "/");
+    const { rerender } = render(
+      <StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode={null} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
+    fireEvent.click(screen.getByRole("button", { name: "Demo states" }));
+    fireEvent.click(screen.getByRole("link", { name: /^Stuck/ }));
+    expect(window.location.search).toBe("?demo=stuck");
+    expect(screen.queryByRole("navigation", { name: "Demo states" })).toBeNull();
+
+    // The page re-renders with the new mode (loading, then its tickets) and stays in the list view.
+    rerender(<StatusBoard state={state({ tickets: null })} now={NOW} demoMode="stuck" />);
+    rerender(<StatusBoard state={state({ tickets: demoTickets("stuck", NOW) })} now={NOW} demoMode="stuck" />);
+    expect(document.querySelector("[data-list-view]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Show factory scene" })).toBeTruthy();
+    expect(document.querySelector("[data-demo-notice]")?.textContent).toContain("Demo: Stuck.");
   });
 
   it("shows a rate limit notice", () => {

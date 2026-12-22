@@ -3,11 +3,28 @@ import { fetchTickets, GitHubUnavailableError } from "./github";
 import { nextLane } from "./lanes";
 import type { LaneId, Priority, Ticket } from "./types";
 
-export const DEMO_MODES = ["idle", "busy", "stuck", "error", "moving", "crowded", "stale"] as const;
-export type DemoMode = (typeof DEMO_MODES)[number];
+/**
+ * Every demo mode, in menu order. Both `?demo=` handling and the "Demo states" menu use this
+ * list, so a mode added here shows up in the menu automatically.
+ */
+export const DEMO_MODES = [
+  { id: "idle", name: "Idle", description: "Nothing in progress" },
+  { id: "busy", name: "Busy", description: "Three projects with tickets in every lane" },
+  { id: "stuck", name: "Stuck", description: "Two tickets need a human" },
+  { id: "moving", name: "Moving", description: "A ticket moves to the next lane every 5 seconds" },
+  { id: "crowded", name: "Crowded", description: "15 tickets waiting in Ready" },
+  { id: "stale", name: "Stale", description: "A ticket without updates for 2 hours" },
+  { id: "error", name: "Error", description: "GitHub can't be reached" },
+] as const;
+export type DemoMode = (typeof DEMO_MODES)[number]["id"];
 
 export function parseDemoMode(value: string | null | undefined): DemoMode | null {
-  return (DEMO_MODES as readonly string[]).includes(value ?? "") ? (value as DemoMode) : null;
+  return DEMO_MODES.find((mode) => mode.id === value)?.id ?? null;
+}
+
+/** The display name of a demo mode, e.g. "Busy". */
+export function demoModeName(mode: DemoMode): string {
+  return DEMO_MODES.find((entry) => entry.id === mode)!.name;
 }
 
 /** Where the page gets its tickets: GitHub, or fixed sample data in demo mode. */
