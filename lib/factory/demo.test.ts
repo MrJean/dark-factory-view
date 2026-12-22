@@ -38,6 +38,21 @@ describe("demo fixtures", () => {
   it("stuck: 2 tickets need a human", () => {
     expect(summarize(demoTickets("stuck", NOW)).needsHuman).toBe(2);
   });
+
+  it("stale: one In progress ticket, last updated 2 hours ago, and nothing else being worked on", () => {
+    expect(parseDemoMode("stale")).toBe("stale");
+    const tickets = demoTickets("stale", NOW);
+    const inProgress = tickets.filter((t) => t.lane === "in-progress");
+    expect(inProgress).toHaveLength(1);
+    expect(NOW - Date.parse(inProgress[0].updatedAt)).toBe(2 * 60 * 60_000);
+    expect(summarize(tickets).active).toEqual(inProgress);
+    expect(new Set(tickets.map((t) => t.id)).size).toBe(tickets.length);
+  });
+
+  it("busy: every working-lane ticket was updated within the last hour", () => {
+    const { active } = summarize(demoTickets("busy", NOW));
+    for (const ticket of active) expect(NOW - Date.parse(ticket.updatedAt)).toBeLessThan(60 * 60_000);
+  });
 });
 
 describe("demo sources", () => {

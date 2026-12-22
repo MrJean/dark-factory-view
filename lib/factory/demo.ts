@@ -3,7 +3,7 @@ import { fetchTickets, GitHubUnavailableError } from "./github";
 import { nextLane } from "./lanes";
 import type { LaneId, Priority, Ticket } from "./types";
 
-export const DEMO_MODES = ["idle", "busy", "stuck", "error", "moving", "crowded"] as const;
+export const DEMO_MODES = ["idle", "busy", "stuck", "error", "moving", "crowded", "stale"] as const;
 export type DemoMode = (typeof DEMO_MODES)[number];
 
 export function parseDemoMode(value: string | null | undefined): DemoMode | null {
@@ -81,6 +81,14 @@ const MOVING: Spec[] = [
   [PLAYGROUND, 29, "RSS feed", "in-review", "p3", 10 * HOUR, 5 * MINUTE],
 ];
 
+/** One In progress ticket with no update for 2 hours: its worker has fallen asleep. */
+const STALE: Spec[] = [
+  [VIEW, 13, "Export the board as CSV", "in-progress", "p2", 9 * HOUR, 2 * HOUR],
+  [PLAYGROUND, 22, "Add a 404 page", "ready", "p2", 6 * HOUR, 3 * HOUR],
+  [DOCS, 7, "Explain the lanes", "inbox", "p3", 2 * HOUR, 2 * HOUR],
+  [PLAYGROUND, 15, "Add About page", "done", "p2", 30 * HOUR, 4 * HOUR],
+];
+
 const CROWDED_READY_TITLES = [
   "Add a contact form",
   "Dark mode toggle",
@@ -124,6 +132,8 @@ export function demoTickets(mode: DemoMode, now: number): Ticket[] {
       return build(MOVING, now);
     case "crowded":
       return build(CROWDED, now);
+    case "stale":
+      return build(STALE, now);
   }
 }
 

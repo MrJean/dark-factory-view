@@ -184,8 +184,154 @@ body {
   to { opacity: 0; }
 }
 
+/* A worker with no update for an hour or more snores: the "z Z" drifts up and fades. */
+.anim-snore {
+  animation-name: scene-snore;
+  animation-duration: 2.4s;
+  animation-timing-function: steps(4, end);
+}
+@keyframes scene-snore {
+  0% { transform: translate(0, 0); opacity: 1; }
+  100% { transform: translate(3px, -6px); opacity: 0.3; }
+}
+
+/* The warning light on the lift flashes while a ticket needs a human. */
+.anim-beacon {
+  animation-name: scene-beacon;
+  animation-duration: 1s;
+  animation-timing-function: steps(1, end);
+}
+@keyframes scene-beacon {
+  0% { opacity: 1; }
+  50% { opacity: 0.15; }
+}
+
+/*
+ * Layout: the scene keeps a readable minimum width and scrolls sideways inside its own box on
+ * narrow screens, so the page itself never scrolls sideways.
+ */
+.scene-figure {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.scene-frame {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.scene-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.scene-svg {
+  display: block;
+  width: 100%;
+  min-width: 880px;
+  height: auto;
+}
+.scene-hint {
+  margin: 0;
+  font-size: 0.875rem;
+}
+@media (min-width: 928px) {
+  .scene-hint-scroll {
+    display: none;
+  }
+}
+
+/* Workers are buttons: a pointer, and a ring when focused by keyboard or selected. */
+.scene-worker {
+  cursor: pointer;
+  outline: none;
+}
+.scene-worker .worker-ring {
+  stroke-opacity: 0;
+}
+.scene-worker:focus-visible .worker-ring,
+.scene-worker[data-selected="true"] .worker-ring {
+  stroke-opacity: 1;
+}
+
+/* The ticket details panel: under the scene on phones, over its top-right corner on wider screens. */
+.worker-panel {
+  box-sizing: border-box;
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  border: 3px solid #f2c230;
+  background: #24273a;
+  color: #f4f4f8;
+  font-size: 0.9rem;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+}
+.worker-panel:focus {
+  outline: 3px solid #9fd8f5;
+  outline-offset: 2px;
+}
+@media (min-width: 640px) {
+  .worker-panel {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 20rem;
+    max-width: calc(100% - 1rem);
+    margin-top: 0;
+  }
+}
+.worker-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.worker-panel-heading {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.worker-panel-close {
+  flex-shrink: 0;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  border: 2px solid #f4f4f8;
+  background: transparent;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.worker-panel-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0.75rem 0;
+}
+.worker-panel-facts dt {
+  color: #c8ccd6;
+}
+.worker-panel-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.worker-panel-link {
+  display: inline-block;
+  padding: 0.5rem 0.75rem;
+  background: #f2c230;
+  color: #1b1b24;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* Reduced motion: workers jump straight to their room (see useWorkerMotion) and nothing loops. */
 @media (prefers-reduced-motion: reduce) {
-  .scene-anim {
-    animation: none;
+  .scene-anim,
+  .scene-fade,
+  [data-scene] *,
+  .worker-panel {
+    animation: none !important;
+    transition: none !important;
   }
 }

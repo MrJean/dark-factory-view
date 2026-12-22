@@ -1,8 +1,25 @@
 "use client";
 
-import { useId, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { helmetColours } from "@/lib/factory/helmets";
-import { roomContents, signContents, type RoomAnimation, type RoomContents, type SignContents } from "@/lib/factory/scene";
+import { LANES } from "@/lib/factory/lanes";
+import {
+  roomContents,
+  sceneMood,
+  signContents,
+  type RoomAnimation,
+  type RoomContents,
+  type SceneMood,
+  type SignContents,
+} from "@/lib/factory/scene";
 import {
   LIFT,
   ROOM_BY_LANE,
@@ -22,6 +39,7 @@ import {
   signEntrySlot,
   workerSlot,
 } from "@/lib/factory/scene-layout";
+import { timeAgo } from "@/lib/factory/time";
 import type { Ticket } from "@/lib/factory/types";
 import { FADE_MS, walkDone, walkPosition, type Leaving, type Point, type Walk } from "@/lib/factory/walk";
 import { useWorkerMotion } from "./useWorkerMotion";
@@ -107,6 +125,12 @@ const COLOURS = {
   flameInner: "#f2c230",
   paper: "#f4f4f8",
   paperLine: "#7a86ff",
+  snore: "#9fd8f5",
+  focus: "#f2c230",
+  night: "#05060c",
+  beaconBase: "#3c3f4f",
+  beacon: "#ff3b3b",
+  beaconGlow: "#ff8080",
 };
 
 /** CSS classes for the looping animations; the keyframes live in app/globals.css. */
@@ -146,7 +170,28 @@ function spritePixels(sprite: readonly string[], x: number, y: number, palette: 
   return pixels;
 }
 
-function Eyes({ x, y, className, style }: { x: number; y: number; className?: string; style?: CSSProperties }) {
+function Eyes({
+  x,
+  y,
+  className,
+  style,
+  closed = false,
+}: {
+  x: number;
+  y: number;
+  className?: string;
+  style?: CSSProperties;
+  closed?: boolean;
+}) {
+  if (closed) {
+    // Shut eyes: a thin dark line low in each eye.
+    return (
+      <g data-eyes="closed">
+        <rect x={x + 2 * PIXEL - 1} y={y + 5 * PIXEL - 1} width={PIXEL + 1} height={1} fill={SPRITE_COLOURS.E} />
+        <rect x={x + 5 * PIXEL} y={y + 5 * PIXEL - 1} width={PIXEL + 1} height={1} fill={SPRITE_COLOURS.E} />
+      </g>
+    );
+  }
   return (
     <g className={className} style={style} data-eyes>
       <rect x={x + 2 * PIXEL} y={y + 4 * PIXEL} width={PIXEL} height={PIXEL} fill={SPRITE_COLOURS.E} />
@@ -156,10 +201,10 @@ function Eyes({ x, y, className, style }: { x: number; y: number; className?: st
 }
 
 /** Things a worker holds or uses, drawn relative to the sprite's top-left corner. */
-function Hammer({ x, y, style }: { x: number; y: number; style: CSSProperties }) {
+function Hammer({ x, y, style, still }: { x: number; y: number; style: CSSProperties; still: boolean }) {
   // Held in the right hand; swings down onto the bricks.
   return (
-    <g className={animated("anim-hammer")} style={style} data-prop="hammer">
+    <g className={still ? undefined : animated("anim-hammer")} style={still ? undefined : style} data-prop="hammer">
       <rect x={x + 22} y={y + 16} width={2} height={10} fill={COLOURS.doorFrame} />
       <rect x={x + 20} y={y + 13} width={8} height={4} fill={COLOURS.liftCable} />
     </g>
@@ -186,10 +231,10 @@ function Clipboard({ x, y }: { x: number; y: number }) {
   );
 }
 
-function Hurdle({ x, y, style }: { x: number; y: number; style: CSSProperties }) {
+function Hurdle({ x, y, style, still }: { x: number; y: number; style: CSSProperties; still: boolean }) {
   // Slides under the worker's feet, right to left, like a course rolling past.
   return (
-    <g className={animated("anim-hurdle")} style={style} data-prop="hurdle">
+    <g className={still ? undefined : animated("anim-hurdle")} style={still ? undefined : style} data-prop="hurdle">
       <rect x={x + 22} y={y + 29} width={8} height={2} fill={COLOURS.hurdle} />
       <rect x={x + 22} y={y + 29} width={2} height={7} fill={COLOURS.pole} />
       <rect x={x + 28} y={y + 29} width={2} height={7} fill={COLOURS.pole} />
@@ -206,6 +251,27 @@ function RedFlag({ x, y, style }: { x: number; y: number; style: CSSProperties }
   );
 }
 
+/** "z Z" over a sleeping head. */
+function Snore({ x, y }: { x: number; y: number }) {
+  return (
+    <g className={animated("anim-snore")} fill={COLOURS.snore} fontWeight="bold" data-snore aria-hidden="true">
+      <text x={x + WORKER_WIDTH - 2} y={y + 2} fontSize={8}>
+        z
+      </text>
+      <text x={x + WORKER_WIDTH + 4} y={y - 5} fontSize={11}>
+        Z
+      </text>
+    </g>
+  );
+}
+
+/** Makes a worker a button that opens its ticket details. */
+interface WorkerSelect {
+  selected: boolean;
+  panelId: string;
+  onSelect: (ticket: Ticket, element: Element) => void;
+}
+
 function Worker({
   ticket,
   colour,
@@ -213,6 +279,8 @@ function Worker({
   y,
   index,
   animation,
+  asleep = false,
+  select,
 }: {
   ticket: Ticket;
   colour: string;
@@ -221,13 +289,24 @@ function Worker({
   /** Position in the room; left out while walking. */
   index?: number;
   animation: RoomAnimation | "walk" | "still";
+  /** No update for a long time: eyes shut, nothing moves, "z Z" over the head. */
+  asleep?: boolean;
+  /** When given, the worker is a button that opens its ticket details. */
+  select?: WorkerSelect;
 }) {
   // Stagger the loops so a room does not move in lockstep.
   const step = index ?? 0;
   const delay: CSSProperties = { animationDelay: `${-((step % WORKER_COLUMNS) * 0.4 + Math.floor(step / WORKER_COLUMNS) * 0.2)}s` };
-  const bodyAnimation = animation === "walk" ? "anim-walk" : animation === "still" ? null : BODY_ANIMATION[animation];
+  const bodyAnimation =
+    animation === "walk" ? "anim-walk" : animation === "still" || asleep ? null : BODY_ANIMATION[animation];
   const palette = { ...SPRITE_COLOURS, H: colour };
   const sprite = animation === "cheer" ? CHEER_SPRITE : WORKER_SPRITE;
+  const name = `${ticket.project} #${ticket.number}: ${ticket.title}${asleep ? " (asleep)" : ""}`;
+  const onKeyDown = (event: KeyboardEvent<SVGGElement>) => {
+    if (!select || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    select.onSelect(ticket, event.currentTarget);
+  };
 
   return (
     <g
@@ -236,21 +315,46 @@ function Worker({
       data-helmet={colour}
       data-position={index === undefined ? undefined : index + 1}
       data-priority={ticket.priority}
+      data-asleep={asleep ? "true" : undefined}
+      data-selected={select?.selected ? "true" : undefined}
+      className={select ? "scene-worker" : undefined}
+      role={select ? "button" : undefined}
+      tabIndex={select ? 0 : undefined}
+      aria-label={select ? `${name}. Show details` : undefined}
+      aria-expanded={select ? select.selected : undefined}
+      aria-controls={select?.selected ? select.panelId : undefined}
+      onClick={select ? (event) => select.onSelect(ticket, event.currentTarget) : undefined}
+      onKeyDown={select ? onKeyDown : undefined}
     >
-      <title>{`${ticket.project} #${ticket.number}: ${ticket.title}`}</title>
+      <title>{name}</title>
+      {select && (
+        // Hit area, and the ring shown when the worker has keyboard focus or is selected.
+        <rect
+          className="worker-ring"
+          x={x - 4}
+          y={y - 4}
+          width={WORKER_WIDTH + 8}
+          height={WORKER_HEIGHT + 22}
+          fill="transparent"
+          stroke={COLOURS.focus}
+          strokeWidth={2}
+        />
+      )}
       {animation === "build" && <Bricks x={x} y={y} />}
-      {animation === "obstacle-course" && <Hurdle x={x} y={y} style={delay} />}
+      {animation === "obstacle-course" && <Hurdle x={x} y={y} style={delay} still={asleep} />}
       <g className={bodyAnimation ? animated(bodyAnimation) : undefined} style={bodyAnimation ? delay : undefined} data-body>
         {spritePixels(sprite, x, y, palette)}
         <Eyes
           x={x}
           y={y}
-          className={animation === "look-around" ? animated("anim-look") : undefined}
-          style={animation === "look-around" ? delay : undefined}
+          className={animation === "look-around" && !asleep ? animated("anim-look") : undefined}
+          style={animation === "look-around" && !asleep ? delay : undefined}
+          closed={asleep}
         />
         {animation === "inspect" && <Clipboard x={x} y={y} />}
       </g>
-      {animation === "build" && <Hammer x={x} y={y} style={delay} />}
+      {animation === "build" && <Hammer x={x} y={y} style={delay} still={asleep} />}
+      {asleep && <Snore x={x} y={y} />}
       {animation === "wave-flag" && <RedFlag x={x} y={y} style={delay} />}
       {/* The issue number never moves, so it stays readable whatever the worker does. */}
       <text
@@ -268,13 +372,14 @@ function Worker({
 }
 
 /** The inspector in In review, sweeping a magnifying glass over the work to its left. */
-function Inspector({ x, y }: { x: number; y: number }) {
+function Inspector({ x, y, asleep }: { x: number; y: number; asleep: boolean }) {
   return (
-    <g data-station="inspector">
-      <title>Inspector</title>
+    <g data-station="inspector" data-asleep={asleep ? "true" : undefined}>
+      <title>{asleep ? "Inspector (asleep)" : "Inspector"}</title>
       {spritePixels(WORKER_SPRITE, x, y, INSPECTOR_COLOURS)}
-      <Eyes x={x - PIXEL} y={y} />
-      <g className={animated("anim-magnify")} data-prop="magnifier">
+      <Eyes x={x - PIXEL} y={y} closed={asleep} />
+      {asleep && <Snore x={x} y={y} />}
+      <g className={asleep ? undefined : animated("anim-magnify")} data-prop="magnifier">
         <rect x={x - 5} y={y + 24} width={6} height={2} fill={COLOURS.doorFrame} />
         <rect x={x - 14} y={y + 16} width={10} height={10} fill={COLOURS.liftCable} />
         <rect x={x - 12} y={y + 18} width={6} height={6} fill={COLOURS.lens} />
@@ -284,10 +389,10 @@ function Inspector({ x, y }: { x: number; y: number }) {
 }
 
 /** The rocket in Deploying, with a flickering flame. */
-function Rocket({ x, y }: { x: number; y: number }) {
+function Rocket({ x, y, asleep }: { x: number; y: number; asleep: boolean }) {
   return (
-    <g data-station="rocket">
-      <title>Rocket</title>
+    <g data-station="rocket" data-asleep={asleep ? "true" : undefined}>
+      <title>{asleep ? "Rocket (engine off)" : "Rocket"}</title>
       <rect x={x + 10} y={y - 4} width={4} height={4} fill={COLOURS.rocketTrim} />
       <rect x={x + 8} y={y} width={8} height={4} fill={COLOURS.rocketTrim} />
       <rect x={x + 6} y={y + 4} width={12} height={28} fill={COLOURS.rocketBody} />
@@ -295,10 +400,13 @@ function Rocket({ x, y }: { x: number; y: number }) {
       <rect x={x + 2} y={y + 22} width={4} height={12} fill={COLOURS.rocketTrim} />
       <rect x={x + 18} y={y + 22} width={4} height={12} fill={COLOURS.rocketTrim} />
       <rect x={x + 8} y={y + 32} width={8} height={4} fill={COLOURS.liftShaft} />
-      <g className={animated("anim-flame")} data-prop="flame">
-        <rect x={x + 8} y={y + 36} width={8} height={7} fill={COLOURS.flameOuter} />
-        <rect x={x + 10} y={y + 36} width={4} height={4} fill={COLOURS.flameInner} />
-      </g>
+      {/* The engine is off while the factory sleeps. */}
+      {!asleep && (
+        <g className={animated("anim-flame")} data-prop="flame">
+          <rect x={x + 8} y={y + 36} width={8} height={7} fill={COLOURS.flameOuter} />
+          <rect x={x + 10} y={y + 36} width={4} height={4} fill={COLOURS.flameInner} />
+        </g>
+      )}
     </g>
   );
 }
@@ -362,11 +470,15 @@ function Room({
   contents,
   colours,
   walking,
+  mood,
+  selectFor,
 }: {
   contents: RoomContents;
   colours: Map<string, string>;
   /** Workers still on their way to this room: their slot stays empty until they arrive. */
   walking: ReadonlySet<string>;
+  mood: SceneMood;
+  selectFor: (ticket: Ticket) => WorkerSelect;
 }) {
   const { lane, room, count, workers, overflow, animation, station } = contents;
   const { door } = room;
@@ -425,8 +537,8 @@ function Room({
       <rect x={door.x + door.width - 8} y={door.y + door.height / 2} width={4} height={4} fill={COLOURS.sign} />
 
       <RoomProps contents={contents} />
-      {station && animation === "inspect" && <Inspector x={stationSlot.x} y={stationSlot.y} />}
-      {station && animation === "board-rocket" && <Rocket x={stationSlot.x} y={stationSlot.y} />}
+      {station && animation === "inspect" && <Inspector x={stationSlot.x} y={stationSlot.y} asleep={mood.idle} />}
+      {station && animation === "board-rocket" && <Rocket x={stationSlot.x} y={stationSlot.y} asleep={mood.idle} />}
 
       {workers.map((ticket, index) => {
         if (walking.has(ticket.id)) return null;
@@ -440,6 +552,8 @@ function Room({
             y={slot.y}
             index={index}
             animation={animation}
+            asleep={mood.stale.has(ticket.id)}
+            select={selectFor(ticket)}
           />
         );
       })}
@@ -462,12 +576,14 @@ function Walker({
   now,
   colour,
   dropClip,
+  select,
 }: {
   ticket: Ticket;
   walk: Walk;
   now: number;
   colour: string;
   dropClip: string;
+  select: WorkerSelect;
 }) {
   const position = walkPosition(walk, now);
   const corner = spriteCorner(position.point);
@@ -484,6 +600,7 @@ function Walker({
         x={corner.x}
         y={corner.y}
         animation={walk.kind === "drop" ? "still" : "walk"}
+        select={select}
       />
     </g>
   );
@@ -582,11 +699,110 @@ function StatusSign({ sign, colours }: { sign: SignContents; colours: Map<string
   );
 }
 
-function sceneLabel(sign: SignContents): string {
-  if (sign.status === "Idle") return `Factory scene. Idle, ${plural(sign.waiting, "ticket waiting", "tickets waiting")}.`;
-  const tickets = sign.tickets.map((ticket) => `${ticket.project} #${ticket.number}`);
-  if (sign.overflow > 0) tickets.push(`${sign.overflow} more`);
-  return `Factory scene. Working on ${tickets.join(", ")}.`;
+/** A red rotating beacon on top of the lift, lit while any ticket needs a human. */
+function WarningLight({ count }: { count: number }) {
+  const x = LIFT.x + LIFT.width / 2;
+  const baseY = LIFT.y - 24;
+  return (
+    <g data-warning-light="on">
+      <title>{`Warning: ${plural(count, "ticket needs", "tickets need")} a human`}</title>
+      <rect x={x - 3} y={baseY + 12} width={6} height={LIFT.y - baseY - 12} fill={COLOURS.beaconBase} />
+      <rect x={x - 16} y={baseY} width={32} height={12} fill={COLOURS.beaconBase} />
+      <rect x={x - 12} y={baseY - 22} width={24} height={22} fill={COLOURS.beacon} />
+      <rect x={x - 8} y={baseY - 18} width={6} height={8} fill={COLOURS.beaconGlow} />
+      {/* The glow flashes; with reduced motion it stays on. */}
+      <g className={animated("anim-beacon")} fill={COLOURS.beaconGlow} data-beacon-glow>
+        <rect x={x - 30} y={baseY - 14} width={12} height={4} />
+        <rect x={x + 18} y={baseY - 14} width={12} height={4} />
+        <rect x={x - 26} y={baseY - 30} width={8} height={4} />
+        <rect x={x + 18} y={baseY - 30} width={8} height={4} />
+      </g>
+    </g>
+  );
+}
+
+function sceneLabel(sign: SignContents, tickets: readonly Ticket[], mood: SceneMood): string {
+  const parts: string[] = [];
+  if (sign.status === "Idle") {
+    parts.push(`Idle, ${plural(sign.waiting, "ticket waiting", "tickets waiting")}. The lights are dimmed.`);
+  } else {
+    const listed = sign.tickets.map((ticket) => `${ticket.project} #${ticket.number}`);
+    if (sign.overflow > 0) listed.push(`${sign.overflow} more`);
+    parts.push(`Working on ${listed.join(", ")}.`);
+  }
+  if (mood.warning) {
+    const count = tickets.filter((ticket) => ticket.lane === "needs-human").length;
+    parts.push(`Warning light on: ${plural(count, "ticket needs", "tickets need")} a human.`);
+  }
+  const asleep = tickets.filter((ticket) => mood.stale.has(ticket.id));
+  if (asleep.length > 0) {
+    parts.push(`Asleep, no update for an hour or more: ${asleep.map((t) => `${t.project} #${t.number}`).join(", ")}.`);
+  }
+  return `Factory scene. ${parts.join(" ")}`;
+}
+
+const LANE_TITLE = new Map(LANES.map((lane) => [lane.id, lane.title]));
+
+/** The details of the selected worker's ticket, with a link to its GitHub issue. */
+function WorkerPanel({
+  ticket,
+  now,
+  asleep,
+  id,
+  onClose,
+}: {
+  ticket: Ticket;
+  now: number;
+  asleep: boolean;
+  id: string;
+  onClose: () => void;
+}) {
+  const headingId = `${id}-heading`;
+  const ref = useRef<HTMLDivElement>(null);
+  // Move focus into the panel when it opens (or shows another ticket), which also scrolls it into view.
+  useEffect(() => {
+    ref.current?.focus();
+  }, [ticket.id]);
+
+  return (
+    <div
+      ref={ref}
+      id={id}
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby={headingId}
+      tabIndex={-1}
+      className="worker-panel"
+      data-worker-panel={ticket.id}
+    >
+      <div className="worker-panel-head">
+        <h2 id={headingId} className="worker-panel-heading">
+          {ticket.title}
+        </h2>
+        <button type="button" className="worker-panel-close" onClick={onClose} aria-label="Close ticket details">
+          ×
+        </button>
+      </div>
+      <dl className="worker-panel-facts">
+        <dt>Project</dt>
+        <dd data-field="project">
+          {ticket.project} #{ticket.number}
+        </dd>
+        <dt>Priority</dt>
+        <dd data-field="priority">{ticket.priority}</dd>
+        <dt>Lane</dt>
+        <dd data-field="lane">{LANE_TITLE.get(ticket.lane) ?? ticket.lane}</dd>
+        <dt>Last update</dt>
+        <dd data-field="updated">
+          {timeAgo(ticket.updatedAt, now)}
+          {asleep ? " (asleep)" : ""}
+        </dd>
+      </dl>
+      <a href={ticket.url} target="_blank" rel="noopener noreferrer" className="worker-panel-link">
+        Open on GitHub
+      </a>
+    </div>
+  );
 }
 
 // The legend uses inline styles so the colour chips are visible without any utility CSS.
@@ -639,11 +855,20 @@ export function HelmetLegend({ colours }: { colours: Map<string, string> }) {
  * worker per ticket. Workers in each room loop their own animation. When a ticket changes lane its
  * worker walks to the new room; room counts always follow the data, not the walking workers.
  */
-export function FactoryScene({ tickets }: { tickets: readonly Ticket[] }) {
+export function FactoryScene({ tickets, now: wallClock }: { tickets: readonly Ticket[]; now?: number }) {
   const { motion, now } = useWorkerMotion(tickets);
   const dropClip = useId();
+  const panelId = useId();
+  // Wall-clock time for "last update" and sleeping workers; the page passes it in and keeps it ticking.
+  const [mountedAt] = useState(Date.now);
+  const at = wallClock ?? mountedAt;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const opener = useRef<Element | null>(null);
+  const sceneRef = useRef<SVGSVGElement>(null);
   const rooms = roomContents(tickets);
   const sign = signContents(tickets);
+  const mood = sceneMood(tickets, at);
+  const selected = tickets.find((ticket) => ticket.id === selectedId) ?? null;
   const colours = helmetColours(tickets.map((ticket) => ticket.project));
   const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
   const walkers = [...motion.walks]
@@ -657,16 +882,61 @@ export function FactoryScene({ tickets }: { tickets: readonly Ticket[] }) {
     .map(({ lane, count }) => `${lane.title}: ${count} ${count === 1 ? "ticket" : "tickets"}`)
     .join(", ");
 
+  const selectFor = (ticket: Ticket): WorkerSelect => ({
+    selected: ticket.id === selected?.id,
+    panelId,
+    onSelect: (picked, element) => {
+      opener.current = element;
+      setSelectedId(picked.id);
+    },
+  });
+
+  const closePanel = () => {
+    const id = selectedId;
+    setSelectedId(null);
+    // Give focus back to the worker that opened the panel (it may have walked to another room).
+    const worker = [...(sceneRef.current?.querySelectorAll<SVGGElement>('[data-worker][role="button"]') ?? [])].find(
+      (element) => element.getAttribute("data-worker") === id,
+    );
+    const target = worker ?? (opener.current?.isConnected ? opener.current : null);
+    if (target instanceof SVGElement || target instanceof HTMLElement) target.focus();
+  };
+  const closeRef = useRef(closePanel);
+  useEffect(() => {
+    closeRef.current = closePanel;
+  });
+
+  const open = selected !== null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   return (
-    <figure className="flex flex-col gap-3" data-scene>
+    <figure
+      className="scene-figure flex flex-col gap-3"
+      data-scene
+      data-idle={mood.idle ? "true" : "false"}
+      data-warning={mood.warning ? "true" : "false"}
+    >
       <HelmetLegend colours={colours} />
-      <div className="overflow-x-auto">
+      <p className="scene-hint">
+        <span className="scene-hint-scroll">Scroll the scene sideways to see every room. </span>
+        Select a worker to see its ticket.
+      </p>
+      <div className="scene-frame">
+      <div className="scene-scroll overflow-x-auto">
         <svg
+          ref={sceneRef}
           viewBox={`0 0 ${SCENE_WIDTH} ${SCENE_HEIGHT}`}
-          className="block h-auto w-full min-w-[880px] font-mono"
+          className="scene-svg block h-auto w-full min-w-[880px] font-mono"
           shapeRendering="crispEdges"
-          role="img"
-          aria-label={sceneLabel(sign)}
+          role="group"
+          aria-label={sceneLabel(sign, tickets, mood)}
         >
           <rect width={SCENE_WIDTH} height={SCENE_HEIGHT} fill={COLOURS.sky} />
           <StatusSign sign={sign} colours={colours} />
@@ -682,16 +952,55 @@ export function FactoryScene({ tickets }: { tickets: readonly Ticket[] }) {
             </clipPath>
           </defs>
           <Building liftCarY={riding ? riding.point.y - LIFT.car.height : undefined} />
+          {mood.warning && <WarningLight count={tickets.filter((t) => t.lane === "needs-human").length} />}
           {rooms.map((contents) => (
-            <Room key={contents.lane.id} contents={contents} colours={colours} walking={walking} />
+            <Room
+              key={contents.lane.id}
+              contents={contents}
+              colours={colours}
+              walking={walking}
+              mood={mood}
+              selectFor={selectFor}
+            />
           ))}
+          {mood.idle && (
+            // Lights down: a dark wash over the building while nothing is being worked on.
+            <rect
+              x={0}
+              y={SIGN.y + SIGN.height}
+              width={SCENE_WIDTH}
+              height={SCENE_HEIGHT - SIGN.y - SIGN.height}
+              fill={COLOURS.night}
+              opacity={0.45}
+              pointerEvents="none"
+              data-lights="dim"
+            />
+          )}
           {[...motion.leaving.values()].map((item) => (
             <Fading key={item.ticket.id} item={item} colour={colourOf(item.ticket)} />
           ))}
           {walkers.map(({ ticket, walk }) => (
-            <Walker key={ticket.id} ticket={ticket} walk={walk} now={now} colour={colourOf(ticket)} dropClip={dropClip} />
+            <Walker
+              key={ticket.id}
+              ticket={ticket}
+              walk={walk}
+              now={now}
+              colour={colourOf(ticket)}
+              dropClip={dropClip}
+              select={selectFor(ticket)}
+            />
           ))}
         </svg>
+      </div>
+      {selected && (
+        <WorkerPanel
+          ticket={selected}
+          now={at}
+          asleep={mood.stale.has(selected.id)}
+          id={panelId}
+          onClose={closePanel}
+        />
+      )}
       </div>
       <figcaption className="sr-only">{description}</figcaption>
     </figure>

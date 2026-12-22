@@ -1,4 +1,6 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoTickets, moveOneTicket } from "@/lib/factory/demo";
 import type { Ticket } from "@/lib/factory/types";
@@ -164,7 +166,7 @@ describe("FactoryScene", () => {
     for (const ticket of active) {
       expect(within(sign).getByText(`${ticket.project} #${ticket.number}`)).toBeTruthy();
     }
-    expect(screen.getByRole("img", { name: /^Factory scene\. Working on .*dark-factory-view #7/ })).toBeTruthy();
+    expect(screen.getByRole("group", { name: /^Factory scene\. Working on .*dark-factory-view #7/ })).toBeTruthy();
   });
 
   it("idle: the sign says Idle with the number of waiting tickets", () => {
@@ -314,5 +316,157 @@ describe("FactoryScene: workers walking between rooms", () => {
     // The first data after coming back is shown without walking too.
     rerender(<FactoryScene tickets={moveOneTicket(after, 1, NOW)} />);
     expect(document.querySelectorAll("[data-walker]")).toHaveLength(0);
+  });
+});
+
+describe("FactoryScene: worker details", () => {
+  function worker(id: string): HTMLElement {
+    return document.querySelector(`[data-worker="${id}"]`) as HTMLElement;
+  }
+
+  function panel(): HTMLElement | null {
+    return screen.queryByRole("dialog");
+  }
+
+  it("clicking a worker shows its project, title, priority, lane, time since last update and GitHub link", () => {
+    const tickets = demoTickets("busy", NOW);
+    const ticket = tickets.find((t) => t.id === "dark-factory-docs#2")!;
+    render(<FactoryScene tickets={tickets} now={NOW} />);
+    expect(panel()).toBeNull();
+
+    fireEvent.click(worker(ticket.id));
+    const dialog = panel()!;
+    expect(dialog).not.toBeNull();
+    expect(within(dialog).getByRole("heading", { name: "Getting started guide" })).toBeTruthy();
+    expect(dialog.querySelector('[data-field="project"]')?.textContent).toBe("dark-factory-docs #2");
+    expect(dialog.querySelector('[data-field="priority"]')?.textContent).toBe("p2");
+    expect(dialog.querySelector('[data-field="lane"]')?.textContent).toBe("In review");
+    expect(dialog.querySelector('[data-field="updated"]')?.textContent).toBe("11m ago");
+    const link = within(dialog).getByRole("link", { name: "Open on GitHub" });
+    expect(link.getAttribute("href")).toBe(ticket.url);
+    expect(link.getAttribute("href")).toMatch(/^https:\/\/github\.com\/[^/]+\/dark-factory-docs\/issues\/2$/);
+    expect(worker(ticket.id).getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(dialog);
+  });
+
+  it("every worker is a button reachable with Tab; Enter opens the panel and Escape closes it", () => {
+    const tickets = demoTickets("busy", NOW);
+    render(<FactoryScene tickets={tickets} now={NOW} />);
+    const workers = [...document.querySelectorAll("[data-worker]")];
+    expect(workers).toHaveLength(tickets.length);
+    for (const w of workers) {
+      expect(w.getAttribute("role")).toBe("button");
+      expect(w.getAttribute("tabindex")).toBe("0");
+      expect(w.getAttribute("aria-label")).toMatch(/Show details$/);
+    }
+
+    const target = worker("dark-factory-view#7");
+    target.focus();
+    fireEvent.keyDown(target, { key: "Enter" });
+    expect(panel()?.getAttribute("data-worker-panel")).toBe("dark-factory-view#7");
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(target);
+  });
+
+  it("the close button closes the panel", () => {
+    render(<FactoryScene tickets={demoTickets("busy", NOW)} now={NOW} />);
+    fireEvent.click(worker("dark-factory-playground#16"));
+    fireEvent.click(screen.getByRole("button", { name: "Close ticket details" }));
+    expect(panel()).toBeNull();
+  });
+});
+
+describe("FactoryScene: moods", () => {
+  it("idle: the lights are dimmed, the machines sleep and there is no warning light", () => {
+    render(<FactoryScene tickets={demoTickets("idle", NOW)} now={NOW} />);
+    expect(document.querySelector("[data-scene]")?.getAttribute("data-idle")).toBe("true");
+    expect(document.querySelector('[data-lights="dim"]')).not.toBeNull();
+    expect(room("in-review").querySelector('[data-station="inspector"]')?.getAttribute("data-asleep")).toBe("true");
+    expect(room("in-review").querySelector('[data-prop="magnifier"].scene-anim')).toBeNull();
+    expect(room("deploying").querySelector('[data-station="rocket"]')?.getAttribute("data-asleep")).toBe("true");
+    expect(room("deploying").querySelector('[data-prop="flame"]')).toBeNull();
+    expect(document.querySelector("[data-warning-light]")).toBeNull();
+  });
+
+  it("busy: not dimmed, machines awake, and the warning light is on for its needs-human ticket", () => {
+    render(<FactoryScene tickets={demoTickets("busy", NOW)} now={NOW} />);
+    expect(document.querySelector("[data-scene]")?.getAttribute("data-idle")).toBe("false");
+    expect(document.querySelector('[data-lights="dim"]')).toBeNull();
+    expect(room("deploying").querySelector('[data-prop="flame"]')).not.toBeNull();
+    expect(document.querySelector('[data-warning-light="on"]')).not.toBeNull();
+    expect(screen.getByRole("group", { name: /Warning light on: 1 ticket needs a human/ })).toBeTruthy();
+  });
+
+  it("stuck: the warning light is on", () => {
+    render(<FactoryScene tickets={demoTickets("stuck", NOW)} now={NOW} />);
+    expect(document.querySelector('[data-warning-light="on"]')).not.toBeNull();
+  });
+
+  it("stale: exactly one worker looks asleep, with shut eyes and nothing moving", () => {
+    const tickets = demoTickets("stale", NOW);
+    render(<FactoryScene tickets={tickets} now={NOW} />);
+    const asleep = document.querySelectorAll('[data-worker][data-asleep="true"]');
+    expect(asleep).toHaveLength(1);
+    const sleeper = asleep[0] as HTMLElement;
+    expect(sleeper.getAttribute("data-worker")).toBe(tickets.find((t) => t.lane === "in-progress")!.id);
+    expect(sleeper.querySelector('[data-eyes="closed"]')).not.toBeNull();
+    expect(sleeper.querySelector("[data-snore]")).not.toBeNull();
+    expect(sleeper.querySelector('[data-prop="hammer"].scene-anim')).toBeNull();
+
+    fireEvent.click(sleeper);
+    expect(screen.getByRole("dialog").querySelector('[data-field="updated"]')?.textContent).toBe("2h ago (asleep)");
+  });
+
+  it("busy: no worker looks asleep", () => {
+    render(<FactoryScene tickets={demoTickets("busy", NOW)} now={NOW} />);
+    expect(document.querySelectorAll('[data-asleep="true"]')).toHaveLength(0);
+  });
+
+  it("a working worker falls asleep once its ticket has had no update for 60 minutes", () => {
+    const tickets = [makeTicket(1, "testing")];
+    const { rerender } = render(<FactoryScene tickets={tickets} now={NOW + 59 * 60_000} />);
+    expect(document.querySelector('[data-worker="p#1"]')?.getAttribute("data-asleep")).toBeNull();
+    rerender(<FactoryScene tickets={tickets} now={NOW + 60 * 60_000} />);
+    expect(document.querySelector('[data-worker="p#1"]')?.getAttribute("data-asleep")).toBe("true");
+  });
+});
+
+describe("FactoryScene: phones and reduced motion", () => {
+  const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8");
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("scrolls the scene inside its own box so the page does not scroll sideways", () => {
+    render(<FactoryScene tickets={demoTickets("busy", NOW)} now={NOW} />);
+    expect(document.querySelector(".scene-scroll svg")).not.toBeNull();
+    expect(css).toMatch(/\.scene-scroll\s*\{[^}]*overflow-x:\s*auto/);
+    expect(css).toMatch(/\.scene-figure\s*\{[^}]*min-width:\s*0/);
+  });
+
+  it("with reduced motion, turns off every animation and transition in the scene", () => {
+    const block = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(block).toMatch(/\[data-scene\] \*/);
+    expect(block).toMatch(/animation:\s*none !important/);
+    expect(block).toMatch(/transition:\s*none !important/);
+  });
+
+  it("with reduced motion, a moved worker appears straight in its new room without walking", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const before = demoTickets("moving", NOW);
+    const after = moveOneTicket(before, 0, NOW);
+    const id = after.find((t, i) => t.lane !== before[i].lane)!.id;
+    const { rerender } = render(<FactoryScene tickets={before} now={NOW} />);
+    rerender(<FactoryScene tickets={after} now={NOW} />);
+    expect(document.querySelectorAll("[data-walker]")).toHaveLength(0);
+    expect(room("ready").querySelector(`[data-worker="${id}"]`)).not.toBeNull();
   });
 });

@@ -92,7 +92,7 @@ function Board({ tickets, now }: { tickets: Ticket[]; now: number }) {
         </button>
       </div>
 
-      {view === "scene" ? <FactoryScene tickets={tickets} /> : <LaneList tickets={tickets} now={now} />}
+      {view === "scene" ? <FactoryScene tickets={tickets} now={now} /> : <LaneList tickets={tickets} now={now} />}
     </>
   );
 }
