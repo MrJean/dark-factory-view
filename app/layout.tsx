@@ -17,7 +17,9 @@ export const metadata: Metadata = {
   description: "What the dark factory is working on, across all projects",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
   return (
     <html
       lang="en"
