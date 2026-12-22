@@ -390,10 +390,42 @@ describe("FactoryScene: moods", () => {
     expect(document.querySelector("[data-warning-light]")).toBeNull();
   });
 
+  it("idle: the artwork is dimmed, but room names, counts and issue numbers are not", () => {
+    render(<FactoryScene tickets={demoTickets("idle", NOW)} now={NOW} />);
+    const filterId = document.querySelector("svg filter")?.getAttribute("id");
+    expect(filterId).toBeTruthy();
+    const dimmed = document.querySelectorAll(`[data-art][filter="url(#${filterId})"]`);
+    expect(dimmed.length).toBeGreaterThan(0);
+    expect(document.querySelectorAll("[data-art]:not([filter])")).toHaveLength(0);
+    // Every room's walls and every worker's sprite are dimmed.
+    for (const r of document.querySelectorAll("[data-lane]")) {
+      expect(r.querySelector(":scope > [data-art][filter]"), r.getAttribute("data-lane")!).not.toBeNull();
+    }
+    for (const w of document.querySelectorAll("[data-worker]")) {
+      expect(w.querySelector("[data-body]")?.closest("[filter]")).not.toBeNull();
+    }
+    // No text in the scene is inside a dimmed group, except the decorative "z Z".
+    const texts = [...document.querySelectorAll("svg text")].filter((t) => !t.closest("[data-snore]"));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) {
+      expect(text.closest("[filter]"), text.textContent!).toBeNull();
+    }
+    expect(within(room("done")).getByText("EXIT").closest("[filter]")).toBeNull();
+    expect(screen.getByText("LIFT").closest("[filter]")).toBeNull();
+  });
+
+  it("stuck: the Needs human room turns red", () => {
+    render(<FactoryScene tickets={demoTickets("stuck", NOW)} now={NOW} />);
+    expect(room("needs-human").getAttribute("data-alarm")).toBe("true");
+    expect(room("needs-human").querySelector("[data-room-header]")?.getAttribute("class")).toMatch(/\bfill-alarm\b/);
+    expect(room("ready").getAttribute("data-alarm")).toBeNull();
+  });
+
   it("busy: not dimmed, machines awake, and the warning light is on for its needs-human ticket", () => {
     render(<FactoryScene tickets={demoTickets("busy", NOW)} now={NOW} />);
     expect(document.querySelector("[data-scene]")?.getAttribute("data-idle")).toBe("false");
     expect(document.querySelector('[data-lights="dim"]')).toBeNull();
+    expect(document.querySelectorAll("[data-art][filter]")).toHaveLength(0);
     expect(room("deploying").querySelector('[data-prop="flame"]')).not.toBeNull();
     expect(document.querySelector('[data-warning-light="on"]')).not.toBeNull();
     expect(screen.getByRole("group", { name: /Warning light on: 1 ticket needs a human/ })).toBeTruthy();
@@ -442,9 +474,31 @@ describe("FactoryScene: phones and reduced motion", () => {
 
   it("scrolls the scene inside its own box so the page does not scroll sideways", () => {
     render(<FactoryScene tickets={demoTickets("busy", NOW)} now={NOW} />);
-    expect(document.querySelector(".scene-scroll svg")).not.toBeNull();
-    expect(css).toMatch(/\.scene-scroll\s*\{[^}]*overflow-x:\s*auto/);
-    expect(css).toMatch(/\.scene-figure\s*\{[^}]*min-width:\s*0/);
+    const scroll = document.querySelector("[data-scene-scroll]") as HTMLElement;
+    expect(scroll.querySelector("svg")).not.toBeNull();
+    expect(scroll.className).toMatch(/\boverflow-x-auto\b/);
+    expect(scroll.className).toMatch(/\bmax-w-full\b/);
+    expect(document.querySelector("[data-scene]")?.className).toMatch(/\bmin-w-0\b/);
+    expect(document.querySelector("[data-scene-frame]")?.className).toMatch(/\bmin-w-0\b/);
+  });
+
+  it("puts the legend and hint in one row above the scene, and hides the count summary visually", () => {
+    render(<FactoryScene tickets={demoTickets("busy", NOW)} now={NOW} />);
+    const toolbar = document.querySelector("[data-scene-toolbar]") as HTMLElement;
+    expect(toolbar.className).toMatch(/\bflex\b/);
+    expect(toolbar.querySelector("[data-legend]")).not.toBeNull();
+    expect(toolbar.querySelector("[data-scene-hint]")).not.toBeNull();
+    expect(toolbar.nextElementSibling?.querySelector("svg")).not.toBeNull();
+    const summary = document.querySelector("figcaption") as HTMLElement;
+    expect(summary.classList.contains("sr-only")).toBe(true);
+    expect(summary.textContent).toMatch(/^Inbox: 2 tickets, Ready: 3 tickets/);
+  });
+
+  it("uses one dark theme from Tailwind, whatever the device colour scheme", () => {
+    expect(css).toMatch(/@import "tailwindcss"/);
+    expect(css).toMatch(/@theme\s*\{[^}]*--color-accent:\s*#f2c230/);
+    expect(css).toMatch(/color-scheme:\s*dark/);
+    expect(css).not.toMatch(/prefers-color-scheme/);
   });
 
   it("with reduced motion, turns off every animation and transition in the scene", () => {
