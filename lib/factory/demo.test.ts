@@ -28,6 +28,13 @@ describe("demo fixtures", () => {
     expect(summary.waiting).toBeGreaterThan(0);
   });
 
+  it("crowded: 15 tickets in Ready, unique ids", () => {
+    expect(parseDemoMode("crowded")).toBe("crowded");
+    const tickets = demoTickets("crowded", NOW);
+    expect(tickets.filter((t) => t.lane === "ready")).toHaveLength(15);
+    expect(new Set(tickets.map((t) => t.id)).size).toBe(tickets.length);
+  });
+
   it("stuck: 2 tickets need a human", () => {
     expect(summarize(demoTickets("stuck", NOW)).needsHuman).toBe(2);
   });

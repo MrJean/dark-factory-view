@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { demoTickets } from "@/lib/factory/demo";
 import { initialStatus, type StatusState } from "@/lib/factory/status";
@@ -13,8 +13,29 @@ function state(overrides: Partial<StatusState>): StatusState {
 afterEach(cleanup);
 
 describe("StatusBoard", () => {
-  it("lists all 8 lanes with counts and ticket details", () => {
+  it("shows the factory scene by default and switches to the list view and back", () => {
     render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
+    expect(screen.getByRole("img", { name: "Factory scene" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Ready (3)" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
+    expect(screen.queryByRole("img", { name: "Factory scene" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Ready (3)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show factory scene" }));
+    expect(screen.getByRole("img", { name: "Factory scene" })).toBeTruthy();
+  });
+
+  it("keeps Working on above the scene", () => {
+    render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
+    const heading = screen.getByRole("heading", { name: "Working on" });
+    const scene = screen.getByRole("img", { name: "Factory scene" });
+    expect(heading.compareDocumentPosition(scene) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("list view lists all 8 lanes with counts and ticket details", () => {
+    render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
     for (const name of ["Inbox", "Ready", "In progress", "In review", "Testing", "Deploying", "Done", "Needs human"]) {
       expect(screen.getByRole("heading", { name: new RegExp(`^${name} \\(\\d+\\)$`) })).toBeTruthy();
     }
@@ -55,7 +76,7 @@ describe("StatusBoard", () => {
     );
     expect(screen.getByRole("alert").textContent).toMatch(/GitHub is unreachable/);
     expect(screen.getByText(/Last updated .* \(1m ago\)/)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "In progress (2)" })).toBeTruthy();
+    expect(document.querySelector('[data-lane="in-progress"]')?.getAttribute("data-count")).toBe("2");
   });
 
   it("shows a rate limit notice", () => {
