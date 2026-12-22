@@ -24,3 +24,146 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/*
+ * Factory scene animations (components/FactoryScene.tsx). Each room loops its own animation.
+ * Distances are SVG scene units; one sprite pixel is 3 units. Issue numbers are never animated.
+ */
+.scene-anim {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-iteration-count: infinite;
+}
+
+/* Inbox: wait under the hatch and look around. */
+.anim-look {
+  animation-name: scene-look;
+  animation-duration: 4s;
+  animation-timing-function: steps(1, end);
+}
+@keyframes scene-look {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, 0); }
+  45% { transform: translate(3px, 0); }
+  65% { transform: translate(0, -3px); }
+  85% { transform: translate(0, 0); }
+}
+
+/* Ready: shuffle forward towards the gate. */
+.anim-queue {
+  animation-name: scene-queue;
+  animation-duration: 2.4s;
+  animation-timing-function: steps(1, end);
+}
+@keyframes scene-queue {
+  0% { transform: translateX(0); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(0); }
+}
+
+/* In progress: swing the hammer onto the bricks. */
+.anim-hammer {
+  transform-origin: 37.5% 100%;
+  animation-name: scene-hammer;
+  animation-duration: 0.8s;
+  animation-timing-function: ease-in;
+}
+@keyframes scene-hammer {
+  0%, 100% { transform: rotate(-35deg); }
+  55% { transform: rotate(55deg); }
+}
+
+/* In review: hold the work up while the inspector looks through the magnifier. */
+.anim-present {
+  animation-name: scene-present;
+  animation-duration: 2s;
+  animation-timing-function: steps(1, end);
+}
+@keyframes scene-present {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+.anim-magnify {
+  animation-name: scene-magnify;
+  animation-duration: 3s;
+  animation-timing-function: ease-in-out;
+}
+@keyframes scene-magnify {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(-6px, -9px); }
+  66% { transform: translate(-3px, 3px); }
+}
+
+/* Testing: jump the hurdles of the obstacle course as they roll past. */
+.anim-jump {
+  animation-name: scene-jump;
+  animation-duration: 1.2s;
+  animation-timing-function: ease-in-out;
+}
+@keyframes scene-jump {
+  0%, 15%, 60%, 100% { transform: translate(0, 0); }
+  35% { transform: translate(1px, -8px); }
+}
+.anim-hurdle {
+  animation-name: scene-hurdle;
+  animation-duration: 1.2s;
+  animation-timing-function: linear;
+}
+@keyframes scene-hurdle {
+  0% { transform: translateX(0); opacity: 0; }
+  10% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateX(-26px); opacity: 0; }
+}
+
+/* Deploying: climb aboard the rocket, whose engine is warming up. */
+.anim-board {
+  animation-name: scene-board;
+  animation-duration: 1.8s;
+  animation-timing-function: steps(1, end);
+}
+@keyframes scene-board {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(1px, -3px); }
+  50% { transform: translate(2px, -5px); }
+  75% { transform: translate(3px, -8px); }
+}
+.anim-flame {
+  transform-origin: top;
+  animation-name: scene-flame;
+  animation-duration: 0.3s;
+  animation-timing-function: steps(1, end);
+}
+@keyframes scene-flame {
+  0% { transform: scaleY(1); }
+  50% { transform: scaleY(0.6); }
+}
+
+/* Done: cheer with both arms up next to the exit. */
+.anim-cheer {
+  animation-name: scene-cheer;
+  animation-duration: 0.9s;
+  animation-timing-function: ease-out;
+}
+@keyframes scene-cheer {
+  0%, 50%, 100% { transform: translateY(0); }
+  25% { transform: translateY(-6px); }
+}
+
+/* Needs human: stand still and wave a red flag. */
+.anim-wave {
+  transform-origin: 9% 100%;
+  animation-name: scene-wave;
+  animation-duration: 1s;
+  animation-timing-function: ease-in-out;
+}
+@keyframes scene-wave {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(14deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-anim {
+    animation: none;
+  }
+}

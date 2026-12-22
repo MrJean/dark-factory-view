@@ -7,6 +7,10 @@ import {
   ROOMS,
   SCENE_HEIGHT,
   SCENE_WIDTH,
+  SIGN,
+  SIGN_COLUMNS,
+  SIGN_ROWS,
+  signEntrySlot,
   WALKWAYS,
   WALL,
   WORKER_HEIGHT,
@@ -74,6 +78,19 @@ describe("scene layout", () => {
     expect(LIFT.y).toBeLessThanOrEqual(WALKWAYS[0].y);
     expect(LIFT.y + LIFT.height).toBeGreaterThanOrEqual(WALKWAYS[1].floorY);
     expect(inside(LIFT.car, LIFT)).toBe(true);
+  });
+
+  it("puts the status sign inside the scene, above the rooms, with room for every sign entry", () => {
+    expect(inside(SIGN, scene)).toBe(true);
+    for (const room of ROOMS) expect(overlaps(SIGN, room)).toBe(false);
+    expect(overlaps(SIGN, LIFT)).toBe(false);
+    for (let i = 0; i < SIGN_COLUMNS * SIGN_ROWS; i += 1) {
+      const { x, y } = signEntrySlot(i);
+      expect(x).toBeGreaterThan(SIGN.x);
+      expect(x + 200).toBeLessThanOrEqual(SIGN.x + SIGN.width);
+      expect(y - 10).toBeGreaterThan(SIGN.y);
+      expect(y).toBeLessThan(SIGN.y + SIGN.height);
+    }
   });
 
   it("fits 12 workers and their labels inside the room walls, clear of the door", () => {
