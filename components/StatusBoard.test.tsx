@@ -54,8 +54,69 @@ describe("StatusBoard", () => {
     expect(link.getAttribute("href")).toBe("https://github.com/MrJean/dark-factory-view/issues/7");
     const item = link.closest("li")!;
     expect(within(item).getByText("Animated factory scene")).toBeTruthy();
-    expect(within(item).getByText("Priority p1")).toBeTruthy();
+    // The priority badge shows "p1" and reads "Priority p1" to screen readers.
+    expect(item.querySelector("[data-priority]")?.textContent).toBe("Priority p1");
     expect(within(item).getByText("updated 2m ago")).toBeTruthy();
+  });
+
+  it("busy: every list row shows its project colour, matching the scene legend", () => {
+    const tickets = demoTickets("busy", NOW);
+    render(<StatusBoard state={state({ tickets })} now={NOW} demoMode="busy" />);
+    const legend = new Map(
+      [...document.querySelectorAll("[data-legend] [data-project]")].map((e) => [
+        e.getAttribute("data-project"),
+        (e.querySelector("[data-swatch]") as HTMLElement).style.backgroundColor,
+      ]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
+    const rows = document.querySelectorAll("[data-list-view] [data-ticket]");
+    expect(rows).toHaveLength(tickets.length);
+    for (const row of rows) {
+      const ticket = tickets.find((t) => t.id === row.getAttribute("data-ticket"))!;
+      const swatch = row.querySelector("[data-swatch]") as HTMLElement;
+      expect(swatch.style.backgroundColor).not.toBe("");
+      expect(swatch.style.backgroundColor).toBe(legend.get(ticket.project));
+      expect(row.querySelector("[data-priority]")?.textContent).toBe(`Priority ${ticket.priority}`);
+      expect(row.textContent).toMatch(/updated (just now|\d+[mhd] ago)/);
+    }
+  });
+
+  it("puts the title, last update time and view button together in one header", () => {
+    render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
+    const header = screen.getByRole("banner");
+    expect(within(header).getByRole("heading", { level: 1, name: "Dark factory status" })).toBeTruthy();
+    expect(within(header).getByText(/^Last updated /)).toBeTruthy();
+    expect(within(header).getByRole("button", { name: "Show list view" })).toBeTruthy();
+  });
+
+  it("gives the view button visible hover and keyboard focus styles", () => {
+    render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
+    const button = screen.getByRole("button", { name: "Show list view" });
+    expect(button.className).toMatch(/\bhover:bg-accent\b/);
+    expect(button.className).toMatch(/\bfocus-visible:outline-2\b/);
+    expect(button.className).toMatch(/\bfocus-visible:outline-focus\b/);
+  });
+
+  it("stuck: Needs human is red in the list view, and empty lanes are subdued", () => {
+    render(<StatusBoard state={state({ tickets: demoTickets("stuck", NOW) })} now={NOW} demoMode="stuck" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
+    const needsHuman = document.querySelector('[data-list-view] [data-lane="needs-human"]') as HTMLElement;
+    expect(needsHuman.getAttribute("data-alarm")).toBe("true");
+    expect(needsHuman.className).toMatch(/\bborder-alarm\b/);
+    for (const lane of document.querySelectorAll("[data-list-view] [data-lane]")) {
+      const empty = lane.getAttribute("data-count") === "0";
+      expect(lane.getAttribute("data-empty"), lane.getAttribute("data-lane")!).toBe(empty ? "true" : null);
+      if (empty) expect(lane.className).toMatch(/\bborder-dashed\b/);
+    }
+  });
+
+  it("an empty Needs human lane is subdued, not red", () => {
+    render(<StatusBoard state={state({ tickets: demoTickets("idle", NOW) })} now={NOW} demoMode="idle" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
+    const needsHuman = document.querySelector('[data-list-view] [data-lane="needs-human"]') as HTMLElement;
+    expect(needsHuman.getAttribute("data-count")).toBe("0");
+    expect(needsHuman.getAttribute("data-alarm")).toBeNull();
+    expect(needsHuman.getAttribute("data-empty")).toBe("true");
   });
 
   it("list view shows Working on with the active tickets", () => {

@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  createContext,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -92,14 +94,13 @@ const SPRITE_COLOURS: Record<string, string> = {
 /** The inspector in In review: white helmet and a pale lab coat. */
 const INSPECTOR_COLOURS: Record<string, string> = { ...SPRITE_COLOURS, H: "#f4f4f8", B: "#c8ccd6", O: "#c8ccd6" };
 
+/**
+ * Pixel-art colours. The colours the scene shares with the rest of the page (sky, rooms, text,
+ * the sign and Needs human) are theme values from app/globals.css, used as `fill-*` classes.
+ */
 const COLOURS = {
-  sky: "#1d1f2e",
   wall: "#5b5f73",
   wallDark: "#3c3f4f",
-  room: "#2c2f40",
-  roomNeedsHuman: "#40262c",
-  header: "#24273a",
-  text: "#f4f4f8",
   door: "#8a5a35",
   doorFrame: "#5c3a20",
   walkway: "#6f6a5c",
@@ -108,15 +109,13 @@ const COLOURS = {
   liftShaft: "#262836",
   liftCable: "#8d90a3",
   liftCar: "#c9a43a",
-  sign: "#f2c230",
-  signText: "#1b1b24",
-  signPanel: "#12141f",
   hazardDark: "#1b1b24",
   brick: "#b5562f",
   flag: "#e02424",
   pole: "#d9d9e0",
   hurdle: "#f08a2c",
-  exit: "#1f8a3a",
+  // Dark enough for the white EXIT text to reach 4.5:1.
+  exit: "#1b7a34",
   lens: "#9fd8f5",
   rocketBody: "#e8e8ee",
   rocketTrim: "#e8553e",
@@ -126,12 +125,32 @@ const COLOURS = {
   paper: "#f4f4f8",
   paperLine: "#7a86ff",
   snore: "#9fd8f5",
-  focus: "#f2c230",
   night: "#05060c",
   beaconBase: "#3c3f4f",
   beacon: "#ff3b3b",
   beaconGlow: "#ff8080",
+  /** Helmet for a project without a colour; never expected, as every project gets one. */
+  fallbackHelmet: "#f4f4f8",
 };
+
+/** How much of its brightness the artwork keeps while the factory is idle. */
+const IDLE_BRIGHTNESS = 0.5;
+
+/**
+ * The idle "lights down" filter (a `url(#…)`), or undefined while the factory works. It goes on
+ * the artwork only: room names, counts and issue numbers stay at full contrast.
+ */
+const DimContext = createContext<string | undefined>(undefined);
+
+/** Artwork that is dimmed while the factory is idle. Never put text that must stay readable in here. */
+function Art({ children }: { children: ReactNode }) {
+  const filter = useContext(DimContext);
+  return (
+    <g filter={filter} data-art>
+      {children}
+    </g>
+  );
+}
 
 /** CSS classes for the looping animations; the keyframes live in app/globals.css. */
 const BODY_ANIMATION: Record<RoomAnimation, string | null> = {
@@ -330,39 +349,40 @@ function Worker({
       {select && (
         // Hit area, and the ring shown when the worker has keyboard focus or is selected.
         <rect
-          className="worker-ring"
           x={x - 4}
           y={y - 4}
           width={WORKER_WIDTH + 8}
           height={WORKER_HEIGHT + 22}
           fill="transparent"
-          stroke={COLOURS.focus}
+          className="worker-ring stroke-accent"
           strokeWidth={2}
         />
       )}
-      {animation === "build" && <Bricks x={x} y={y} />}
-      {animation === "obstacle-course" && <Hurdle x={x} y={y} style={delay} still={asleep} />}
-      <g className={bodyAnimation ? animated(bodyAnimation) : undefined} style={bodyAnimation ? delay : undefined} data-body>
-        {spritePixels(sprite, x, y, palette)}
-        <Eyes
-          x={x}
-          y={y}
-          className={animation === "look-around" && !asleep ? animated("anim-look") : undefined}
-          style={animation === "look-around" && !asleep ? delay : undefined}
-          closed={asleep}
-        />
-        {animation === "inspect" && <Clipboard x={x} y={y} />}
-      </g>
-      {animation === "build" && <Hammer x={x} y={y} style={delay} still={asleep} />}
-      {asleep && <Snore x={x} y={y} />}
-      {animation === "wave-flag" && <RedFlag x={x} y={y} style={delay} />}
-      {/* The issue number never moves, so it stays readable whatever the worker does. */}
+      <Art>
+        {animation === "build" && <Bricks x={x} y={y} />}
+        {animation === "obstacle-course" && <Hurdle x={x} y={y} style={delay} still={asleep} />}
+        <g className={bodyAnimation ? animated(bodyAnimation) : undefined} style={bodyAnimation ? delay : undefined} data-body>
+          {spritePixels(sprite, x, y, palette)}
+          <Eyes
+            x={x}
+            y={y}
+            className={animation === "look-around" && !asleep ? animated("anim-look") : undefined}
+            style={animation === "look-around" && !asleep ? delay : undefined}
+            closed={asleep}
+          />
+          {animation === "inspect" && <Clipboard x={x} y={y} />}
+        </g>
+        {animation === "build" && <Hammer x={x} y={y} style={delay} still={asleep} />}
+        {asleep && <Snore x={x} y={y} />}
+        {animation === "wave-flag" && <RedFlag x={x} y={y} style={delay} />}
+      </Art>
+      {/* The issue number never moves and is never dimmed, so it stays readable whatever the worker does. */}
       <text
         x={x + WORKER_WIDTH / 2}
         y={y + WORKER_HEIGHT + 13}
         textAnchor="middle"
         fontSize={10}
-        fill={COLOURS.text}
+        className="fill-ink"
         data-worker-label
       >
         #{ticket.number}
@@ -425,7 +445,7 @@ function RoomProps({ contents }: { contents: RoomContents }) {
         <g data-prop="hatch">
           <rect x={gridLeft} y={top} width={gridWidth} height={6} fill={COLOURS.hazardDark} />
           {Array.from({ length: stripes }, (_, i) =>
-            i % 2 === 0 ? <rect key={i} x={gridLeft + i * 8} y={top} width={8} height={4} fill={COLOURS.sign} /> : null,
+            i % 2 === 0 ? <rect key={i} x={gridLeft + i * 8} y={top} width={8} height={4} className="fill-accent" /> : null,
           )}
         </g>
       );
@@ -444,20 +464,11 @@ function RoomProps({ contents }: { contents: RoomContents }) {
       );
     }
     case "cheer": {
+      // The EXIT text is drawn by Room, outside the dimmed artwork.
       const { door } = room;
       return (
         <g data-prop="exit">
           <rect x={door.x - 2} y={door.y - 16} width={door.width + 4} height={12} fill={COLOURS.exit} />
-          <text
-            x={door.x + door.width / 2}
-            y={door.y - 7}
-            fontSize={9}
-            fontWeight="bold"
-            textAnchor="middle"
-            fill={COLOURS.text}
-          >
-            EXIT
-          </text>
         </g>
       );
     }
@@ -484,24 +495,48 @@ function Room({
   const { door } = room;
   const right = room.x + room.width;
   const stationSlot = workerSlot(room, workers.length);
+  const needsHuman = lane.id === "needs-human";
+  // Needs human turns red when it has tickets, so it stands out like the red lane in the list view.
+  const alarm = needsHuman && count > 0;
   return (
-    <g data-lane={lane.id} data-count={count} data-animation={animation}>
-      <rect x={room.x} y={room.y} width={room.width} height={room.height} fill={COLOURS.wall} />
-      <rect
-        x={room.x + WALL}
-        y={room.y + WALL}
-        width={room.width - 2 * WALL}
-        height={room.height - WALL}
-        fill={lane.id === "needs-human" ? COLOURS.roomNeedsHuman : COLOURS.room}
-      />
-      <rect
-        x={room.x + WALL}
-        y={room.y + WALL}
-        width={room.width - 2 * WALL}
-        height={ROOM_HEADER_HEIGHT - WALL}
-        fill={COLOURS.header}
-      />
-      <text x={room.x + WALL + 8} y={room.y + 26} fontSize={15} fontWeight="bold" fill={COLOURS.text}>
+    <g data-lane={lane.id} data-count={count} data-animation={animation} data-alarm={alarm ? "true" : undefined}>
+      <Art>
+        <rect
+          x={room.x}
+          y={room.y}
+          width={room.width}
+          height={room.height}
+          fill={alarm ? undefined : COLOURS.wall}
+          className={alarm ? "fill-alarm" : undefined}
+        />
+        <rect
+          x={room.x + WALL}
+          y={room.y + WALL}
+          width={room.width - 2 * WALL}
+          height={room.height - WALL}
+          className={needsHuman ? "fill-alarm-soft" : "fill-room"}
+        />
+        <rect
+          x={room.x + WALL}
+          y={room.y + WALL}
+          width={room.width - 2 * WALL}
+          height={ROOM_HEADER_HEIGHT - WALL}
+          className={alarm ? "fill-alarm" : "fill-raised"}
+          data-room-header
+        />
+
+        {/* Door onto the walkway */}
+        <rect x={door.x - 3} y={door.y - 3} width={door.width + 6} height={door.height + 3} fill={COLOURS.doorFrame} />
+        <rect x={door.x} y={door.y} width={door.width} height={door.height} fill={COLOURS.door} />
+        <rect x={door.x + door.width - 8} y={door.y + door.height / 2} width={4} height={4} className="fill-accent" />
+
+        <RoomProps contents={contents} />
+        {station && animation === "inspect" && <Inspector x={stationSlot.x} y={stationSlot.y} asleep={mood.idle} />}
+        {station && animation === "board-rocket" && <Rocket x={stationSlot.x} y={stationSlot.y} asleep={mood.idle} />}
+      </Art>
+
+      {/* Labels are never dimmed, so they stay readable while the factory is idle. */}
+      <text x={room.x + WALL + 8} y={room.y + 26} fontSize={15} fontWeight="bold" className="fill-ink">
         {lane.title}
       </text>
       <text
@@ -510,35 +545,38 @@ function Room({
         fontSize={15}
         fontWeight="bold"
         textAnchor="end"
-        fill={COLOURS.text}
+        className="fill-ink"
         data-room-count
       >
         {count}
       </text>
       {overflow > 0 && (
         <g data-overflow={overflow}>
-          <rect x={right - WALL - 82} y={room.y + 11} width={40} height={20} fill={COLOURS.sign} />
+          <rect x={right - WALL - 82} y={room.y + 11} width={40} height={20} className="fill-accent" />
           <text
             x={right - WALL - 62}
             y={room.y + 26}
             fontSize={14}
             fontWeight="bold"
             textAnchor="middle"
-            fill={COLOURS.signText}
+            className="fill-accent-ink"
           >
             +{overflow}
           </text>
         </g>
       )}
-
-      {/* Door onto the walkway */}
-      <rect x={door.x - 3} y={door.y - 3} width={door.width + 6} height={door.height + 3} fill={COLOURS.doorFrame} />
-      <rect x={door.x} y={door.y} width={door.width} height={door.height} fill={COLOURS.door} />
-      <rect x={door.x + door.width - 8} y={door.y + door.height / 2} width={4} height={4} fill={COLOURS.sign} />
-
-      <RoomProps contents={contents} />
-      {station && animation === "inspect" && <Inspector x={stationSlot.x} y={stationSlot.y} asleep={mood.idle} />}
-      {station && animation === "board-rocket" && <Rocket x={stationSlot.x} y={stationSlot.y} asleep={mood.idle} />}
+      {animation === "cheer" && (
+        <text
+          x={door.x + door.width / 2}
+          y={door.y - 7}
+          fontSize={9}
+          fontWeight="bold"
+          textAnchor="middle"
+          className="fill-ink"
+        >
+          EXIT
+        </text>
+      )}
 
       {workers.map((ticket, index) => {
         if (walking.has(ticket.id)) return null;
@@ -547,7 +585,7 @@ function Room({
           <Worker
             key={ticket.id}
             ticket={ticket}
-            colour={colours.get(ticket.project) ?? COLOURS.text}
+            colour={colours.get(ticket.project) ?? COLOURS.fallbackHelmet}
             x={slot.x}
             y={slot.y}
             index={index}
@@ -622,36 +660,40 @@ function Building({ liftCarY }: { liftCarY?: number }) {
   const car = { ...LIFT.car, y: liftCarY ?? LIFT.car.y };
   return (
     <g aria-hidden="true">
-      {WALKWAYS.map((walkway) => (
-        <g key={walkway.floor} data-walkway={walkway.floor}>
-          <rect x={walkway.x} y={walkway.y} width={walkway.width} height={walkway.height} fill={COLOURS.wallDark} />
-          <rect x={walkway.x} y={walkway.floorY - 8} width={walkway.width} height={8} fill={COLOURS.walkway} />
-          <rect x={walkway.x} y={walkway.floorY - 8} width={walkway.width} height={2} fill={COLOURS.walkwayEdge} />
-          <rect x={walkway.x} y={walkway.floorY} width={walkway.width + LIFT.width} height={12} fill={COLOURS.slab} />
-        </g>
-      ))}
+      <Art>
+        {WALKWAYS.map((walkway) => (
+          <g key={walkway.floor} data-walkway={walkway.floor}>
+            <rect x={walkway.x} y={walkway.y} width={walkway.width} height={walkway.height} fill={COLOURS.wallDark} />
+            <rect x={walkway.x} y={walkway.floorY - 8} width={walkway.width} height={8} fill={COLOURS.walkway} />
+            <rect x={walkway.x} y={walkway.floorY - 8} width={walkway.width} height={2} fill={COLOURS.walkwayEdge} />
+            <rect x={walkway.x} y={walkway.floorY} width={walkway.width + LIFT.width} height={12} fill={COLOURS.slab} />
+          </g>
+        ))}
+      </Art>
       <g data-lift>
-        <rect x={LIFT.x} y={LIFT.y} width={LIFT.width} height={LIFT.height} fill={COLOURS.liftShaft} />
-        <rect x={LIFT.x} y={LIFT.y} width={4} height={LIFT.height} fill={COLOURS.wall} />
-        <rect x={LIFT.x + LIFT.width - 4} y={LIFT.y} width={4} height={LIFT.height} fill={COLOURS.wall} />
-        {/* The cable starts below the "LIFT" label so it does not cross the text. */}
-        <rect
-          x={cableX - 1}
-          y={LIFT.y + LIFT_LABEL_CLEARANCE}
-          width={2}
-          height={car.y - LIFT.y - LIFT_LABEL_CLEARANCE}
-          fill={COLOURS.liftCable}
-          data-lift-cable
-        />
-        <rect x={car.x} y={car.y} width={car.width} height={car.height} fill={COLOURS.liftCar} data-lift-car />
-        <rect
-          x={car.x + 6}
-          y={car.y + 6}
-          width={car.width - 12}
-          height={car.height - 12}
-          fill={COLOURS.liftShaft}
-        />
-        <text x={cableX} y={LIFT.y + 14} fontSize={11} fontWeight="bold" textAnchor="middle" fill={COLOURS.text}>
+        <Art>
+          <rect x={LIFT.x} y={LIFT.y} width={LIFT.width} height={LIFT.height} fill={COLOURS.liftShaft} />
+          <rect x={LIFT.x} y={LIFT.y} width={4} height={LIFT.height} fill={COLOURS.wall} />
+          <rect x={LIFT.x + LIFT.width - 4} y={LIFT.y} width={4} height={LIFT.height} fill={COLOURS.wall} />
+          {/* The cable starts below the "LIFT" label so it does not cross the text. */}
+          <rect
+            x={cableX - 1}
+            y={LIFT.y + LIFT_LABEL_CLEARANCE}
+            width={2}
+            height={car.y - LIFT.y - LIFT_LABEL_CLEARANCE}
+            fill={COLOURS.liftCable}
+            data-lift-cable
+          />
+          <rect x={car.x} y={car.y} width={car.width} height={car.height} fill={COLOURS.liftCar} data-lift-car />
+          <rect
+            x={car.x + 6}
+            y={car.y + 6}
+            width={car.width - 12}
+            height={car.height - 12}
+            fill={COLOURS.liftShaft}
+          />
+        </Art>
+        <text x={cableX} y={LIFT.y + 14} fontSize={11} fontWeight="bold" textAnchor="middle" className="fill-ink">
           LIFT
         </text>
       </g>
@@ -668,13 +710,13 @@ function StatusSign({ sign, colours }: { sign: SignContents; colours: Map<string
   const lastSlot = signEntrySlot(SIGN_COLUMNS * SIGN_ROWS - 1);
   return (
     <g data-sign data-status={sign.status}>
-      <rect x={SIGN.x} y={SIGN.y} width={SIGN.width} height={SIGN.height} fill={COLOURS.sign} />
-      <rect x={SIGN.x + 4} y={SIGN.y + 4} width={SIGN.width - 8} height={SIGN.height - 8} fill={COLOURS.signPanel} />
-      <text x={SIGN.x + 16} y={SIGN.y + 32} fontSize={18} fontWeight="bold" fill={COLOURS.sign} data-sign-status>
+      <rect x={SIGN.x} y={SIGN.y} width={SIGN.width} height={SIGN.height} className="fill-accent" />
+      <rect x={SIGN.x + 4} y={SIGN.y + 4} width={SIGN.width - 8} height={SIGN.height - 8} className="fill-canvas" />
+      <text x={SIGN.x + 16} y={SIGN.y + 32} fontSize={18} fontWeight="bold" className="fill-accent" data-sign-status>
         {sign.status}
       </text>
       {sign.status === "Idle" && (
-        <text x={SIGN.x + 16} y={SIGN.y + 50} fontSize={12} fill={COLOURS.text}>
+        <text x={SIGN.x + 16} y={SIGN.y + 50} fontSize={12} className="fill-ink">
           {plural(sign.waiting, "ticket waiting", "tickets waiting")}
         </text>
       )}
@@ -683,15 +725,21 @@ function StatusSign({ sign, colours }: { sign: SignContents; colours: Map<string
         return (
           <g key={ticket.id} data-sign-ticket={ticket.id}>
             <title>{`${ticket.project} #${ticket.number}: ${ticket.title}`}</title>
-            <rect x={slot.x} y={slot.y - 9} width={9} height={9} fill={colours.get(ticket.project) ?? COLOURS.text} />
-            <text x={slot.x + 14} y={slot.y} fontSize={11} fill={COLOURS.text}>
+            <rect
+              x={slot.x}
+              y={slot.y - 9}
+              width={9}
+              height={9}
+              fill={colours.get(ticket.project) ?? COLOURS.fallbackHelmet}
+            />
+            <text x={slot.x + 14} y={slot.y} fontSize={11} className="fill-ink">
               {`${ticket.project} #${ticket.number}`}
             </text>
           </g>
         );
       })}
       {sign.overflow > 0 && (
-        <text x={lastSlot.x + 14} y={lastSlot.y} fontSize={11} fontWeight="bold" fill={COLOURS.sign} data-sign-overflow>
+        <text x={lastSlot.x + 14} y={lastSlot.y} fontSize={11} fontWeight="bold" className="fill-accent" data-sign-overflow>
           +{sign.overflow} more
         </text>
       )}
@@ -772,18 +820,24 @@ function WorkerPanel({
       aria-modal="false"
       aria-labelledby={headingId}
       tabIndex={-1}
-      className="worker-panel"
+      // Under the scene on phones, over its top-right corner on wider screens.
+      className="mt-3 rounded-lg border-2 border-accent bg-raised px-4 pt-3 pb-4 text-sm text-ink shadow-xl shadow-black/50 focus:outline-2 focus:outline-offset-2 focus:outline-focus sm:absolute sm:top-2 sm:right-2 sm:mt-0 sm:w-80 sm:max-w-[calc(100%-1rem)]"
       data-worker-panel={ticket.id}
     >
-      <div className="worker-panel-head">
-        <h2 id={headingId} className="worker-panel-heading">
+      <div className="flex items-start justify-between gap-2">
+        <h2 id={headingId} className="text-base font-bold wrap-anywhere">
           {ticket.title}
         </h2>
-        <button type="button" className="worker-panel-close" onClick={onClose} aria-label="Close ticket details">
+        <button
+          type="button"
+          className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border-2 border-edge text-xl leading-none text-ink hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          onClick={onClose}
+          aria-label="Close ticket details"
+        >
           ×
         </button>
       </div>
-      <dl className="worker-panel-facts">
+      <dl className="my-3 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 [&_dd]:wrap-anywhere [&_dt]:text-muted">
         <dt>Project</dt>
         <dd data-field="project">
           {ticket.project} #{ticket.number}
@@ -798,27 +852,19 @@ function WorkerPanel({
           {asleep ? " (asleep)" : ""}
         </dd>
       </dl>
-      <a href={ticket.url} target="_blank" rel="noopener noreferrer" className="worker-panel-link">
+      <a
+        href={ticket.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-block rounded-md bg-accent px-3 py-2 font-bold text-accent-ink underline hover:bg-accent/85"
+      >
         Open on GitHub
       </a>
     </div>
   );
 }
 
-// The legend uses inline styles so the colour chips are visible without any utility CSS.
-const LEGEND_ROW_STYLE: CSSProperties = {
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  columnGap: "1.5rem",
-  rowGap: "0.5rem",
-  margin: 0,
-  padding: 0,
-  listStyle: "none",
-};
-
-const LEGEND_ITEM_STYLE: CSSProperties = { display: "flex", alignItems: "center", gap: "0.5rem" };
-
+// The colour chips use inline styles: their colour is per project, and they stay visible without utility CSS.
 function swatchStyle(colour: string): CSSProperties {
   return {
     display: "inline-block",
@@ -834,13 +880,18 @@ function swatchStyle(colour: string): CSSProperties {
 export function HelmetLegend({ colours }: { colours: Map<string, string> }) {
   if (colours.size === 0) return null;
   return (
-    <div style={{ ...LEGEND_ROW_STYLE, fontSize: "0.875rem" }}>
-      <span id="legend-heading" style={{ fontWeight: 600 }}>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+      <span id="legend-heading" className="font-semibold text-muted">
         Helmet colours
       </span>
-      <ul aria-labelledby="legend-heading" style={LEGEND_ROW_STYLE} data-legend>
+      <ul aria-labelledby="legend-heading" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5" data-legend>
         {[...colours].map(([project, colour]) => (
-          <li key={project} style={LEGEND_ITEM_STYLE} data-project={project} data-helmet={colour}>
+          <li
+            key={project}
+            className="flex min-w-0 items-center gap-2 wrap-anywhere text-ink"
+            data-project={project}
+            data-helmet={colour}
+          >
             <span aria-hidden="true" data-swatch style={swatchStyle(colour)} />
             {project}
           </li>
@@ -859,6 +910,7 @@ export function FactoryScene({ tickets, now: wallClock }: { tickets: readonly Ti
   const { motion, now } = useWorkerMotion(tickets);
   const dropClip = useId();
   const panelId = useId();
+  const dimId = useId();
   // Wall-clock time for "last update" and sleeping workers; the page passes it in and keeps it ticking.
   const [mountedAt] = useState(Date.now);
   const at = wallClock ?? mountedAt;
@@ -877,7 +929,7 @@ export function FactoryScene({ tickets, now: wallClock }: { tickets: readonly Ti
   const walking = new Set(walkers.map(({ ticket }) => ticket.id));
   const riding = walkers.map(({ walk }) => walkPosition(walk, now)).find((position) => position.place.kind === "lift");
   const inbox = ROOM_BY_LANE.inbox;
-  const colourOf = (ticket: Ticket) => colours.get(ticket.project) ?? COLOURS.text;
+  const colourOf = (ticket: Ticket) => colours.get(ticket.project) ?? COLOURS.fallbackHelmet;
   const description = rooms
     .map(({ lane, count }) => `${lane.title}: ${count} ${count === 1 ? "ticket" : "tickets"}`)
     .join(", ");
@@ -918,29 +970,56 @@ export function FactoryScene({ tickets, now: wallClock }: { tickets: readonly Ti
 
   return (
     <figure
-      className="scene-figure flex flex-col gap-3"
+      className="m-0 flex max-w-full min-w-0 flex-col gap-2"
       data-scene
       data-idle={mood.idle ? "true" : "false"}
       data-warning={mood.warning ? "true" : "false"}
     >
-      <HelmetLegend colours={colours} />
-      <p className="scene-hint">
-        <span className="scene-hint-scroll">Scroll the scene sideways to see every room. </span>
-        Select a worker to see its ticket.
-      </p>
-      <div className="scene-frame">
-      <div className="scene-scroll overflow-x-auto">
+      {/* The legend and the hint share one row directly above the scene. */}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-sm" data-scene-toolbar>
+        <HelmetLegend colours={colours} />
+        <p className="m-0 text-muted" data-scene-hint>
+          <span className="min-[928px]:hidden">Scroll the scene sideways to see every room. </span>
+          Select a worker to see its ticket.
+        </p>
+      </div>
+      <div className="relative max-w-full min-w-0" data-scene-frame>
+      {/* The scene keeps a readable width and scrolls inside this box, so the page never scrolls sideways. */}
+      <div
+        className="max-w-full overflow-x-auto overscroll-x-contain rounded-lg border-2 border-edge bg-panel"
+        data-scene-scroll
+      >
         <svg
           ref={sceneRef}
           viewBox={`0 0 ${SCENE_WIDTH} ${SCENE_HEIGHT}`}
-          className="scene-svg block h-auto w-full min-w-[880px] font-mono"
+          className="block h-auto w-full min-w-[880px] font-mono"
           shapeRendering="crispEdges"
           role="group"
           aria-label={sceneLabel(sign, tickets, mood)}
         >
-          <rect width={SCENE_WIDTH} height={SCENE_HEIGHT} fill={COLOURS.sky} />
+          <rect width={SCENE_WIDTH} height={SCENE_HEIGHT} className="fill-panel" />
+          {mood.idle && (
+            // Lights down: the sky darkens and the artwork is dimmed (see Art); text stays bright.
+            <rect
+              x={0}
+              y={SIGN.y + SIGN.height}
+              width={SCENE_WIDTH}
+              height={SCENE_HEIGHT - SIGN.y - SIGN.height}
+              fill={COLOURS.night}
+              opacity={1 - IDLE_BRIGHTNESS}
+              pointerEvents="none"
+              data-lights="dim"
+            />
+          )}
           <StatusSign sign={sign} colours={colours} />
           <defs>
+            <filter id={dimId} x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">
+              <feComponentTransfer>
+                <feFuncR type="linear" slope={IDLE_BRIGHTNESS} />
+                <feFuncG type="linear" slope={IDLE_BRIGHTNESS} />
+                <feFuncB type="linear" slope={IDLE_BRIGHTNESS} />
+              </feComponentTransfer>
+            </filter>
             {/* New Inbox workers drop from the hatch, so they are hidden above it. */}
             <clipPath id={dropClip}>
               <rect
@@ -951,45 +1030,34 @@ export function FactoryScene({ tickets, now: wallClock }: { tickets: readonly Ti
               />
             </clipPath>
           </defs>
-          <Building liftCarY={riding ? riding.point.y - LIFT.car.height : undefined} />
-          {mood.warning && <WarningLight count={tickets.filter((t) => t.lane === "needs-human").length} />}
-          {rooms.map((contents) => (
-            <Room
-              key={contents.lane.id}
-              contents={contents}
-              colours={colours}
-              walking={walking}
-              mood={mood}
-              selectFor={selectFor}
-            />
-          ))}
-          {mood.idle && (
-            // Lights down: a dark wash over the building while nothing is being worked on.
-            <rect
-              x={0}
-              y={SIGN.y + SIGN.height}
-              width={SCENE_WIDTH}
-              height={SCENE_HEIGHT - SIGN.y - SIGN.height}
-              fill={COLOURS.night}
-              opacity={0.45}
-              pointerEvents="none"
-              data-lights="dim"
-            />
-          )}
-          {[...motion.leaving.values()].map((item) => (
-            <Fading key={item.ticket.id} item={item} colour={colourOf(item.ticket)} />
-          ))}
-          {walkers.map(({ ticket, walk }) => (
-            <Walker
-              key={ticket.id}
-              ticket={ticket}
-              walk={walk}
-              now={now}
-              colour={colourOf(ticket)}
-              dropClip={dropClip}
-              select={selectFor(ticket)}
-            />
-          ))}
+          <DimContext.Provider value={mood.idle ? `url(#${dimId})` : undefined}>
+            <Building liftCarY={riding ? riding.point.y - LIFT.car.height : undefined} />
+            {mood.warning && <WarningLight count={tickets.filter((t) => t.lane === "needs-human").length} />}
+            {rooms.map((contents) => (
+              <Room
+                key={contents.lane.id}
+                contents={contents}
+                colours={colours}
+                walking={walking}
+                mood={mood}
+                selectFor={selectFor}
+              />
+            ))}
+            {[...motion.leaving.values()].map((item) => (
+              <Fading key={item.ticket.id} item={item} colour={colourOf(item.ticket)} />
+            ))}
+            {walkers.map(({ ticket, walk }) => (
+              <Walker
+                key={ticket.id}
+                ticket={ticket}
+                walk={walk}
+                now={now}
+                colour={colourOf(ticket)}
+                dropClip={dropClip}
+                select={selectFor(ticket)}
+              />
+            ))}
+          </DimContext.Provider>
         </svg>
       </div>
       {selected && (
