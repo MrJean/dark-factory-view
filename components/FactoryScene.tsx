@@ -1,8 +1,11 @@
-import type { CSSProperties, ReactNode } from "react";
+"use client";
+
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { helmetColours } from "@/lib/factory/helmets";
 import { roomContents, signContents, type RoomAnimation, type RoomContents, type SignContents } from "@/lib/factory/scene";
 import {
   LIFT,
+  ROOM_BY_LANE,
   ROOM_HEADER_HEIGHT,
   SCENE_HEIGHT,
   SCENE_WIDTH,
@@ -20,6 +23,8 @@ import {
   workerSlot,
 } from "@/lib/factory/scene-layout";
 import type { Ticket } from "@/lib/factory/types";
+import { FADE_MS, walkDone, walkPosition, type Leaving, type Point, type Walk } from "@/lib/factory/walk";
+import { useWorkerMotion } from "./useWorkerMotion";
 
 /**
  * Worker sprite, 8 x 12 pixels, drawn in code. H = helmet (project colour), S = skin,
@@ -213,12 +218,14 @@ function Worker({
   colour: string;
   x: number;
   y: number;
-  index: number;
-  animation: RoomAnimation;
+  /** Position in the room; left out while walking. */
+  index?: number;
+  animation: RoomAnimation | "walk" | "still";
 }) {
   // Stagger the loops so a room does not move in lockstep.
-  const delay: CSSProperties = { animationDelay: `${-((index % WORKER_COLUMNS) * 0.4 + Math.floor(index / WORKER_COLUMNS) * 0.2)}s` };
-  const bodyAnimation = BODY_ANIMATION[animation];
+  const step = index ?? 0;
+  const delay: CSSProperties = { animationDelay: `${-((step % WORKER_COLUMNS) * 0.4 + Math.floor(step / WORKER_COLUMNS) * 0.2)}s` };
+  const bodyAnimation = animation === "walk" ? "anim-walk" : animation === "still" ? null : BODY_ANIMATION[animation];
   const palette = { ...SPRITE_COLOURS, H: colour };
   const sprite = animation === "cheer" ? CHEER_SPRITE : WORKER_SPRITE;
 
@@ -227,7 +234,7 @@ function Worker({
       data-worker={ticket.id}
       data-project={ticket.project}
       data-helmet={colour}
-      data-position={index + 1}
+      data-position={index === undefined ? undefined : index + 1}
       data-priority={ticket.priority}
     >
       <title>{`${ticket.project} #${ticket.number}: ${ticket.title}`}</title>
@@ -351,7 +358,16 @@ function RoomProps({ contents }: { contents: RoomContents }) {
   }
 }
 
-function Room({ contents, colours }: { contents: RoomContents; colours: Map<string, string> }) {
+function Room({
+  contents,
+  colours,
+  walking,
+}: {
+  contents: RoomContents;
+  colours: Map<string, string>;
+  /** Workers still on their way to this room: their slot stays empty until they arrive. */
+  walking: ReadonlySet<string>;
+}) {
   const { lane, room, count, workers, overflow, animation, station } = contents;
   const { door } = room;
   const right = room.x + room.width;
@@ -413,6 +429,7 @@ function Room({ contents, colours }: { contents: RoomContents; colours: Map<stri
       {station && animation === "board-rocket" && <Rocket x={stationSlot.x} y={stationSlot.y} />}
 
       {workers.map((ticket, index) => {
+        if (walking.has(ticket.id)) return null;
         const slot = workerSlot(room, index);
         return (
           <Worker
@@ -433,8 +450,59 @@ function Room({ contents, colours }: { contents: RoomContents; colours: Map<stri
 /** Space kept clear at the top of the lift shaft for the "LIFT" label. */
 const LIFT_LABEL_CLEARANCE = 20;
 
-function Building() {
+/** A worker's position is its feet; the sprite is drawn from its top-left corner. */
+function spriteCorner(point: Point): { x: number; y: number } {
+  return { x: point.x - WORKER_WIDTH / 2, y: point.y - WORKER_HEIGHT };
+}
+
+/** A worker on its way to another room. */
+function Walker({
+  ticket,
+  walk,
+  now,
+  colour,
+  dropClip,
+}: {
+  ticket: Ticket;
+  walk: Walk;
+  now: number;
+  colour: string;
+  dropClip: string;
+}) {
+  const position = walkPosition(walk, now);
+  const corner = spriteCorner(position.point);
+  return (
+    <g
+      data-walker={ticket.id}
+      data-walk-to={walk.lane}
+      data-place={position.place.kind}
+      clipPath={walk.kind === "drop" ? `url(#${dropClip})` : undefined}
+    >
+      <Worker
+        ticket={ticket}
+        colour={colour}
+        x={corner.x}
+        y={corner.y}
+        animation={walk.kind === "drop" ? "still" : "walk"}
+      />
+    </g>
+  );
+}
+
+/** A worker whose ticket left the data, fading out where it stood. */
+function Fading({ item, colour }: { item: Leaving; colour: string }) {
+  const corner = spriteCorner(item.point);
+  return (
+    <g className="scene-fade" style={{ animationDuration: `${FADE_MS}ms` }} data-leaving={item.ticket.id}>
+      <Worker ticket={item.ticket} colour={colour} x={corner.x} y={corner.y} animation="still" />
+    </g>
+  );
+}
+
+function Building({ liftCarY }: { liftCarY?: number }) {
   const cableX = LIFT.x + LIFT.width / 2;
+  // The car rides with a worker in the lift; otherwise it rests at the top floor.
+  const car = { ...LIFT.car, y: liftCarY ?? LIFT.car.y };
   return (
     <g aria-hidden="true">
       {WALKWAYS.map((walkway) => (
@@ -454,16 +522,16 @@ function Building() {
           x={cableX - 1}
           y={LIFT.y + LIFT_LABEL_CLEARANCE}
           width={2}
-          height={LIFT.car.y - LIFT.y - LIFT_LABEL_CLEARANCE}
+          height={car.y - LIFT.y - LIFT_LABEL_CLEARANCE}
           fill={COLOURS.liftCable}
           data-lift-cable
         />
-        <rect x={LIFT.car.x} y={LIFT.car.y} width={LIFT.car.width} height={LIFT.car.height} fill={COLOURS.liftCar} />
+        <rect x={car.x} y={car.y} width={car.width} height={car.height} fill={COLOURS.liftCar} data-lift-car />
         <rect
-          x={LIFT.car.x + 6}
-          y={LIFT.car.y + 6}
-          width={LIFT.car.width - 12}
-          height={LIFT.car.height - 12}
+          x={car.x + 6}
+          y={car.y + 6}
+          width={car.width - 12}
+          height={car.height - 12}
           fill={COLOURS.liftShaft}
         />
         <text x={cableX} y={LIFT.y + 14} fontSize={11} fontWeight="bold" textAnchor="middle" fill={COLOURS.text}>
@@ -568,12 +636,23 @@ export function HelmetLegend({ colours }: { colours: Map<string, string> }) {
 
 /**
  * Side view of the factory: a status sign over two floors of rooms, one room per lane and one
- * worker per ticket. Workers in each room loop their own animation and never leave their room.
+ * worker per ticket. Workers in each room loop their own animation. When a ticket changes lane its
+ * worker walks to the new room; room counts always follow the data, not the walking workers.
  */
 export function FactoryScene({ tickets }: { tickets: readonly Ticket[] }) {
+  const { motion, now } = useWorkerMotion(tickets);
+  const dropClip = useId();
   const rooms = roomContents(tickets);
   const sign = signContents(tickets);
   const colours = helmetColours(tickets.map((ticket) => ticket.project));
+  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  const walkers = [...motion.walks]
+    .filter(([id, walk]) => byId.has(id) && !walkDone(walk, now))
+    .map(([id, walk]) => ({ ticket: byId.get(id) as Ticket, walk }));
+  const walking = new Set(walkers.map(({ ticket }) => ticket.id));
+  const riding = walkers.map(({ walk }) => walkPosition(walk, now)).find((position) => position.place.kind === "lift");
+  const inbox = ROOM_BY_LANE.inbox;
+  const colourOf = (ticket: Ticket) => colours.get(ticket.project) ?? COLOURS.text;
   const description = rooms
     .map(({ lane, count }) => `${lane.title}: ${count} ${count === 1 ? "ticket" : "tickets"}`)
     .join(", ");
@@ -591,9 +670,26 @@ export function FactoryScene({ tickets }: { tickets: readonly Ticket[] }) {
         >
           <rect width={SCENE_WIDTH} height={SCENE_HEIGHT} fill={COLOURS.sky} />
           <StatusSign sign={sign} colours={colours} />
-          <Building />
+          <defs>
+            {/* New Inbox workers drop from the hatch, so they are hidden above it. */}
+            <clipPath id={dropClip}>
+              <rect
+                x={inbox.x + WALL}
+                y={inbox.y + ROOM_HEADER_HEIGHT}
+                width={inbox.width - 2 * WALL}
+                height={inbox.height - ROOM_HEADER_HEIGHT}
+              />
+            </clipPath>
+          </defs>
+          <Building liftCarY={riding ? riding.point.y - LIFT.car.height : undefined} />
           {rooms.map((contents) => (
-            <Room key={contents.lane.id} contents={contents} colours={colours} />
+            <Room key={contents.lane.id} contents={contents} colours={colours} walking={walking} />
+          ))}
+          {[...motion.leaving.values()].map((item) => (
+            <Fading key={item.ticket.id} item={item} colour={colourOf(item.ticket)} />
+          ))}
+          {walkers.map(({ ticket, walk }) => (
+            <Walker key={ticket.id} ticket={ticket} walk={walk} now={now} colour={colourOf(ticket)} dropClip={dropClip} />
           ))}
         </svg>
       </div>
