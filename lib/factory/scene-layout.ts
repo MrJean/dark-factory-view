@@ -55,6 +55,14 @@ export const FLOOR_GAP = 12;
 export const LIFT_WIDTH = 80;
 export const LIFT_GAP = 8;
 
+/** The status sign hangs across the top of the scene, above the top floor. */
+export const SIGN_HEIGHT = 64;
+export const SIGN_GAP = 12;
+/** The sign lists active tickets in a grid right of its title, filling each column top to bottom. */
+export const SIGN_TITLE_WIDTH = 150;
+export const SIGN_COLUMNS = 4;
+export const SIGN_ROWS = 3;
+
 export const DOOR_WIDTH = 26;
 export const DOOR_HEIGHT = 46;
 export const DOOR_INSET = 8;
@@ -71,10 +79,26 @@ const ROOMS_RIGHT = SCENE_PADDING + ROOMS_PER_FLOOR * ROOM_WIDTH;
 const LIFT_X = ROOMS_RIGHT + LIFT_GAP;
 
 export const SCENE_WIDTH = LIFT_X + LIFT_WIDTH + SCENE_PADDING;
-export const SCENE_HEIGHT = SCENE_PADDING + 2 * FLOOR_HEIGHT + FLOOR_GAP + SCENE_PADDING;
+export const SCENE_HEIGHT = SCENE_PADDING + SIGN_HEIGHT + SIGN_GAP + 2 * FLOOR_HEIGHT + FLOOR_GAP + SCENE_PADDING;
+
+/** The status sign, as wide as a floor of rooms. */
+export const SIGN: Rect = {
+  x: SCENE_PADDING,
+  y: SCENE_PADDING,
+  width: ROOMS_PER_FLOOR * ROOM_WIDTH,
+  height: SIGN_HEIGHT,
+};
+
+/** Where entry number `index` on the sign starts: its left edge and text baseline. */
+export function signEntrySlot(index: number): { x: number; y: number } {
+  const column = Math.floor(index / SIGN_ROWS);
+  const row = index % SIGN_ROWS;
+  const columnWidth = (SIGN.width - SIGN_TITLE_WIDTH) / SIGN_COLUMNS;
+  return { x: SIGN.x + SIGN_TITLE_WIDTH + column * columnWidth, y: SIGN.y + 20 + row * 17 };
+}
 
 function floorTop(floor: Floor): number {
-  return SCENE_PADDING + floor * (FLOOR_HEIGHT + FLOOR_GAP);
+  return SCENE_PADDING + SIGN_HEIGHT + SIGN_GAP + floor * (FLOOR_HEIGHT + FLOOR_GAP);
 }
 
 function buildRoom(lane: LaneId, floor: Floor, column: number): RoomLayout {
@@ -154,7 +178,7 @@ export const WORKER_WIDTH = 24;
 export const WORKER_HEIGHT = 36;
 
 /** Left edge of the worker grid, relative to the room: just right of the door. */
-const WORKERS_LEFT = WALL + DOOR_INSET + DOOR_WIDTH + 4;
+export const WORKERS_LEFT = WALL + DOOR_INSET + DOOR_WIDTH + 4;
 
 /**
  * Where worker number `index` (0-11) stands in a room: the top-left corner of its sprite.

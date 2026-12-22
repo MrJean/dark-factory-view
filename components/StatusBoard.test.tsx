@@ -5,6 +5,8 @@ import { initialStatus, type StatusState } from "@/lib/factory/status";
 import { StatusBoard } from "./StatusBoard";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
+/** The scene's accessible name starts with "Factory scene" and then reads out the sign. */
+const SCENE = /^Factory scene\b/;
 
 function state(overrides: Partial<StatusState>): StatusState {
   return { ...initialStatus, lastUpdated: NOW, ...overrides };
@@ -15,22 +17,29 @@ afterEach(cleanup);
 describe("StatusBoard", () => {
   it("shows the factory scene by default and switches to the list view and back", () => {
     render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
-    expect(screen.getByRole("img", { name: "Factory scene" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: SCENE })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Ready (3)" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
-    expect(screen.queryByRole("img", { name: "Factory scene" })).toBeNull();
+    expect(screen.queryByRole("img", { name: SCENE })).toBeNull();
     expect(screen.getByRole("heading", { name: "Ready (3)" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Show factory scene" }));
-    expect(screen.getByRole("img", { name: "Factory scene" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: SCENE })).toBeTruthy();
   });
 
-  it("keeps Working on above the scene", () => {
-    render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
-    const heading = screen.getByRole("heading", { name: "Working on" });
-    const scene = screen.getByRole("img", { name: "Factory scene" });
-    expect(heading.compareDocumentPosition(scene) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it.each([
+    ["busy", "Working on"],
+    ["idle", "Idle"],
+  ] as const)("%s: the scene view shows %s once, on the sign inside the scene", (mode, status) => {
+    const { container } = render(
+      <StatusBoard state={state({ tickets: demoTickets(mode, NOW) })} now={NOW} demoMode={mode} />,
+    );
+    expect(screen.queryByRole("heading", { name: status })).toBeNull();
+    const matches = screen.getAllByText(status);
+    expect(matches).toHaveLength(1);
+    expect(matches[0].closest("[data-sign]")).not.toBeNull();
+    expect(container.querySelector("svg")!.contains(matches[0])).toBe(true);
   });
 
   it("list view lists all 8 lanes with counts and ticket details", () => {
@@ -49,14 +58,17 @@ describe("StatusBoard", () => {
     expect(within(item).getByText("updated 2m ago")).toBeTruthy();
   });
 
-  it("shows Working on with the active tickets", () => {
+  it("list view shows Working on with the active tickets", () => {
     render(<StatusBoard state={state({ tickets: demoTickets("busy", NOW) })} now={NOW} demoMode="busy" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
     const section = screen.getByRole("heading", { name: "Working on" }).closest("section")!;
     expect(within(section).getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getAllByText("Working on")).toHaveLength(1);
   });
 
-  it("shows Idle with the number of waiting tickets", () => {
+  it("list view shows Idle with the number of waiting tickets", () => {
     render(<StatusBoard state={state({ tickets: demoTickets("idle", NOW) })} now={NOW} demoMode="idle" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show list view" }));
     expect(screen.getByRole("heading", { name: "Idle" })).toBeTruthy();
     expect(screen.getByText("5 tickets waiting")).toBeTruthy();
   });

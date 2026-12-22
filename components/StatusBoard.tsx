@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { groupByLane, summarize } from "@/lib/factory/board";
+import { groupByLane, summarize, type BoardSummary } from "@/lib/factory/board";
 import type { StatusState } from "@/lib/factory/status";
 import { clockTime, timeAgo } from "@/lib/factory/time";
 import type { Ticket } from "@/lib/factory/types";
@@ -79,27 +79,8 @@ function Board({ tickets, now }: { tickets: Ticket[]; now: number }) {
         </p>
       )}
 
-      <section aria-labelledby="activity-heading">
-        {summary.idle ? (
-          <>
-            <h2 id="activity-heading" className="text-xl font-semibold">
-              Idle
-            </h2>
-            <p>{plural(summary.waiting, "ticket waiting", "tickets waiting")}</p>
-          </>
-        ) : (
-          <>
-            <h2 id="activity-heading" className="text-xl font-semibold">
-              Working on
-            </h2>
-            <ul className="mt-2 flex flex-col gap-2">
-              {summary.active.map((ticket) => (
-                <TicketItem key={ticket.id} ticket={ticket} now={now} />
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
+      {/* In the scene view the status is on the sign inside the scene, so it is only shown here for the list. */}
+      {view === "list" && <Activity summary={summary} now={now} />}
 
       <div>
         <button
@@ -113,6 +94,33 @@ function Board({ tickets, now }: { tickets: Ticket[]; now: number }) {
 
       {view === "scene" ? <FactoryScene tickets={tickets} /> : <LaneList tickets={tickets} now={now} />}
     </>
+  );
+}
+
+/** "Working on" with the active tickets, or "Idle" with the number waiting. */
+function Activity({ summary, now }: { summary: BoardSummary; now: number }) {
+  return (
+    <section aria-labelledby="activity-heading">
+      {summary.idle ? (
+        <>
+          <h2 id="activity-heading" className="text-xl font-semibold">
+            Idle
+          </h2>
+          <p>{plural(summary.waiting, "ticket waiting", "tickets waiting")}</p>
+        </>
+      ) : (
+        <>
+          <h2 id="activity-heading" className="text-xl font-semibold">
+            Working on
+          </h2>
+          <ul className="mt-2 flex flex-col gap-2">
+            {summary.active.map((ticket) => (
+              <TicketItem key={ticket.id} ticket={ticket} now={now} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
