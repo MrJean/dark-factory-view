@@ -1,7 +1,13 @@
+"use client";
+
+import { useState } from "react";
 import { groupByLane, summarize } from "@/lib/factory/board";
 import type { StatusState } from "@/lib/factory/status";
 import { clockTime, timeAgo } from "@/lib/factory/time";
 import type { Ticket } from "@/lib/factory/types";
+import { FactoryScene } from "./FactoryScene";
+
+export type BoardView = "scene" | "list";
 
 interface StatusBoardProps {
   state: StatusState;
@@ -62,8 +68,8 @@ export function StatusBoard({ state, now, demoMode }: StatusBoardProps) {
 }
 
 function Board({ tickets, now }: { tickets: Ticket[]; now: number }) {
+  const [view, setView] = useState<BoardView>("scene");
   const summary = summarize(tickets);
-  const groups = groupByLane(tickets);
 
   return (
     <>
@@ -95,24 +101,42 @@ function Board({ tickets, now }: { tickets: Ticket[]; now: number }) {
         )}
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {groups.map(({ lane, tickets: laneTickets }) => (
-          <section key={lane.id} aria-labelledby={`lane-${lane.id}`} data-lane={lane.id}>
-            <h2 id={`lane-${lane.id}`} className="text-lg font-semibold">
-              {lane.title} <span className="font-normal">({laneTickets.length})</span>
-            </h2>
-            {laneTickets.length === 0 ? (
-              <p className="text-sm text-zinc-600 dark:text-zinc-400">No tickets</p>
-            ) : (
-              <ul className="mt-2 flex flex-col gap-2">
-                {laneTickets.map((ticket) => (
-                  <TicketItem key={ticket.id} ticket={ticket} now={now} />
-                ))}
-              </ul>
-            )}
-          </section>
-        ))}
+      <div>
+        <button
+          type="button"
+          onClick={() => setView(view === "scene" ? "list" : "scene")}
+          className="rounded border border-zinc-400 px-3 py-1 font-medium hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
+        >
+          {view === "scene" ? "Show list view" : "Show factory scene"}
+        </button>
       </div>
+
+      {view === "scene" ? <FactoryScene tickets={tickets} /> : <LaneList tickets={tickets} now={now} />}
     </>
+  );
+}
+
+/** The list view: every lane with its tickets. */
+function LaneList({ tickets, now }: { tickets: Ticket[]; now: number }) {
+  const groups = groupByLane(tickets);
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-list-view>
+      {groups.map(({ lane, tickets: laneTickets }) => (
+        <section key={lane.id} aria-labelledby={`lane-${lane.id}`} data-lane={lane.id} data-count={laneTickets.length}>
+          <h2 id={`lane-${lane.id}`} className="text-lg font-semibold">
+            {lane.title} <span className="font-normal">({laneTickets.length})</span>
+          </h2>
+          {laneTickets.length === 0 ? (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">No tickets</p>
+          ) : (
+            <ul className="mt-2 flex flex-col gap-2">
+              {laneTickets.map((ticket) => (
+                <TicketItem key={ticket.id} ticket={ticket} now={now} />
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </div>
   );
 }

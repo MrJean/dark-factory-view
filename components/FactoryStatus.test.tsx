@@ -26,7 +26,8 @@ describe("FactoryStatus", () => {
     demo = "moving";
     render(<FactoryStatus />);
     await act(() => vi.advanceTimersByTimeAsync(0));
-    const counts = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).join("|");
+    const counts = () =>
+      [...document.querySelectorAll("[data-lane]")].map((room) => room.getAttribute("data-count")).join("|");
     const before = counts();
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(counts()).not.toBe(before);
@@ -40,7 +41,7 @@ describe("FactoryStatus", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(screen.getByRole("alert").textContent).toMatch(/GitHub is unreachable/);
-    expect(screen.getByRole("heading", { name: "In progress (2)" })).toBeTruthy();
+    expect(document.querySelector('[data-lane="in-progress"]')?.getAttribute("data-count")).toBe("2");
     expect(screen.getByText(/Last updated/)).toBeTruthy();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
