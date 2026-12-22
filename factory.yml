@@ -18,7 +18,7 @@ build:
   output_dir: out
 
 limits:
-  max_parallel_coders: 2
+  max_parallel_coders: 1
   max_review_rounds: 5
   max_test_rounds: 3
 
