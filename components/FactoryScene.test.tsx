@@ -67,6 +67,33 @@ describe("FactoryScene", () => {
     }
   });
 
+  it("draws each legend swatch with its own size, border and helmet colour, without utility CSS", () => {
+    render(<FactoryScene tickets={demoTickets("busy", NOW)} />);
+    const entries = within(screen.getByRole("list", { name: "Helmet colours" })).getAllByRole("listitem");
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      const swatch = entry.querySelector<HTMLElement>("[data-swatch]");
+      expect(swatch).not.toBeNull();
+      const style = swatch!.style;
+      expect(style.display).toBe("inline-block");
+      expect(style.width).toBe("16px");
+      expect(style.height).toBe("16px");
+      expect(style.border).toContain("2px solid");
+      const expected = document.createElement("span");
+      expected.style.backgroundColor = entry.getAttribute("data-helmet")!;
+      expect(style.backgroundColor).not.toBe("");
+      expect(style.backgroundColor).toBe(expected.style.backgroundColor);
+    }
+  });
+
+  it("starts the lift cable below the LIFT label", () => {
+    const { container } = render(<FactoryScene tickets={[]} />);
+    const lift = container.querySelector("[data-lift]")!;
+    const label = within(lift as HTMLElement).getByText("LIFT");
+    const cable = lift.querySelector("[data-lift-cable]")!;
+    expect(Number(cable.getAttribute("y"))).toBeGreaterThan(Number(label.getAttribute("y")));
+  });
+
   it("draws a walkway per floor, a door per room and one lift", () => {
     const { container } = render(<FactoryScene tickets={[]} />);
     expect(container.querySelectorAll("[data-walkway]")).toHaveLength(2);

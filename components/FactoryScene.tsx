@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { helmetColours } from "@/lib/factory/helmets";
 import { roomContents, type RoomContents } from "@/lib/factory/scene";
 import {
@@ -167,6 +168,9 @@ function Room({ contents, colours }: { contents: RoomContents; colours: Map<stri
   );
 }
 
+/** Space kept clear at the top of the lift shaft for the "LIFT" label. */
+const LIFT_LABEL_CLEARANCE = 20;
+
 function Building() {
   const cableX = LIFT.x + LIFT.width / 2;
   return (
@@ -183,7 +187,15 @@ function Building() {
         <rect x={LIFT.x} y={LIFT.y} width={LIFT.width} height={LIFT.height} fill={COLOURS.liftShaft} />
         <rect x={LIFT.x} y={LIFT.y} width={4} height={LIFT.height} fill={COLOURS.wall} />
         <rect x={LIFT.x + LIFT.width - 4} y={LIFT.y} width={4} height={LIFT.height} fill={COLOURS.wall} />
-        <rect x={cableX - 1} y={LIFT.y} width={2} height={LIFT.car.y - LIFT.y} fill={COLOURS.liftCable} />
+        {/* The cable starts below the "LIFT" label so it does not cross the text. */}
+        <rect
+          x={cableX - 1}
+          y={LIFT.y + LIFT_LABEL_CLEARANCE}
+          width={2}
+          height={LIFT.car.y - LIFT.y - LIFT_LABEL_CLEARANCE}
+          fill={COLOURS.liftCable}
+          data-lift-cable
+        />
         <rect x={LIFT.car.x} y={LIFT.car.y} width={LIFT.car.width} height={LIFT.car.height} fill={COLOURS.liftCar} />
         <rect
           x={LIFT.car.x + 6}
@@ -200,21 +212,43 @@ function Building() {
   );
 }
 
+// The legend uses inline styles so the colour chips are visible without any utility CSS.
+const LEGEND_ROW_STYLE: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  columnGap: "1.5rem",
+  rowGap: "0.5rem",
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
+};
+
+const LEGEND_ITEM_STYLE: CSSProperties = { display: "flex", alignItems: "center", gap: "0.5rem" };
+
+function swatchStyle(colour: string): CSSProperties {
+  return {
+    display: "inline-block",
+    flexShrink: 0,
+    boxSizing: "border-box",
+    width: 16,
+    height: 16,
+    backgroundColor: colour,
+    border: "2px solid currentColor",
+  };
+}
+
 export function HelmetLegend({ colours }: { colours: Map<string, string> }) {
   if (colours.size === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-      <span id="legend-heading" className="font-semibold">
+    <div style={{ ...LEGEND_ROW_STYLE, fontSize: "0.875rem" }}>
+      <span id="legend-heading" style={{ fontWeight: 600 }}>
         Helmet colours
       </span>
-      <ul aria-labelledby="legend-heading" className="flex flex-wrap gap-x-6 gap-y-2" data-legend>
+      <ul aria-labelledby="legend-heading" style={LEGEND_ROW_STYLE} data-legend>
         {[...colours].map(([project, colour]) => (
-          <li key={project} className="flex items-center gap-2" data-project={project} data-helmet={colour}>
-            <span
-              aria-hidden="true"
-              className="inline-block h-4 w-4 border-2 border-zinc-900 dark:border-zinc-200"
-              style={{ backgroundColor: colour }}
-            />
+          <li key={project} style={LEGEND_ITEM_STYLE} data-project={project} data-helmet={colour}>
+            <span aria-hidden="true" data-swatch style={swatchStyle(colour)} />
             {project}
           </li>
         ))}
